@@ -37,6 +37,15 @@ class Model444(PreRTModelBase):
     """
     
     id: int = 444
+    optical_properties_only: bool = True        # changes the optical properties of an aerosol population only
+
+    @property
+    def optical_gradients_available(self) -> bool:
+        """
+        The derivatives of the optical properties (forward_model.optical_gradients) are calculated for the size
+        distributions of model444_d (ISCAT 1, 2 and 4); otherwise the Jacobian is calculated numerically
+        """
+        return self.scattering_type_id in (1, 2, 4)
 
     def __init__(
         self,
@@ -305,13 +314,40 @@ class Model444(PreRTModelBase):
         Apply this model's effect to Scatter, consuming any darkening already placed
         by Model501 (or defaulting to 1.0 if absent).
         """
-        forward_model.ScatterX = self.calculate(
-            forward_model.ScatterX,
-            self.aerosol_species_idx,
-            self.scattering_type_id,
-            self.get_state_vector_slice(forward_model.Variables.XN),
-            self.haze_params,
-        )
+        if forward_model.optical_gradients is None or not self.optical_gradients_available:
+            forward_model.ScatterX = self.calculate(
+                forward_model.ScatterX,
+                self.aerosol_species_idx,
+                self.scattering_type_id,
+                self.get_state_vector_slice(forward_model.Variables.XN),
+                self.haze_params,
+            )
+        else:
+            #Optical properties and their derivatives with respect to the state vector (the same Mie calculation)
+            from archnemesis.Mie_Scattering_Derivatives import model444_d
+            Scatter = forward_model.ScatterX
+            idust = self.aerosol_species_idx
+            res = model444_d(Scatter, self.scattering_type_id, self.get_state_vector_slice(forward_model.Variables.XN),
+                             self.haze_params, darkening=self._get_darkening_for_species(Scatter, idust),
+                             nthreads=forward_model.scattering_threads)
+            #KABS is left unnormalised, as in calculate
+            Scatter.KEXT[:, idust] = res['KEXT']
+            Scatter.KSCA[:, idust] = res['KSCA']
+            Scatter.KABS[:, idust] = (res['KEXT'] - res['KSCA']) * res['NORM']
+            Scatter.SGLALB[:, idust] = res['KSCA'] / res['KEXT']
+            Scatter.allocate_phase_arrays()
+            if Scatter.IMIE == 0:
+                Scatter.F[:, idust], Scatter.G1[:, idust], Scatter.G2[:, idust] = res['F'], res['G1'], res['G2']
+            elif Scatter.IMIE == 1:
+                Scatter.PHASE[:, :, idust] = res['PHASE']
+            elif Scatter.IMIE == 2:
+                Scatter.WLPOL[:, :, idust] = res['WLPOL']
+            rec = dict(idust=self.aerosol_species_idx, ix=ix, nx=self.n_state_vector_entries,
+                       dKEXT=res['dKEXT'], dKSCA=res['dKSCA'])
+            for name in ('F', 'G1', 'G2', 'PHASE', 'WLPOL'):
+                if 'd' + name in res:
+                    rec['d' + name] = res['d' + name]
+            forward_model.optical_gradients.append(rec)
 
 
 def _verint(x, y, xin):

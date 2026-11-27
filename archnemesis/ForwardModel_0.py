@@ -745,6 +745,8 @@ class ForwardModel_0:
                     self.ScatterX.EMISS_ANG = self.MeasurementX.EMISS_ANG[0,0]
 
                 #Changing the different classes taking into account the parameterisations in the state vector
+                #Models that change the optical properties of the aerosols add their derivatives to optical_gradients
+                self.optical_gradients = []
                 xmap = self.subprofretg()
                 
                 self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
@@ -770,6 +772,10 @@ class ForwardModel_0:
                 #Adding the temperature surface gradient if required
                 if self.Variables.JSURF>=0:
                     dSPEC1[:,0,self.Variables.JSURF] = dTSURF[:,0]
+
+                #Adding the gradients with respect to the parameters of the models of the aerosol optical properties
+                dSPEC1 += self.optical_property_jacobian()
+                self.optical_gradients = None
 
                 #Averaging the spectra in case NAV>1
                 if self.Measurement.NAV[IGEOM]>=1:
