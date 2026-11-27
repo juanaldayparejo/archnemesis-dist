@@ -133,11 +133,14 @@ class Atmosphere_0:
         Atmosphere_0.adjust_VMR()
         Atmosphere_0.adjust_hydrostatP()
         Atmosphere_0.adjust_hydrostatH()
+        Atmosphere_0.calc_hydrostatH_derivatives()
         Atmosphere_0.calc_molwt()
+        Atmosphere_0.calc_dmolwt_dvmr()
         Atmosphere_0.calc_rho()
         Atmosphere_0.calc_numdens()
         Atmosphere_0.calc_radius()
         Atmosphere_0.calc_grav()
+        Atmosphere_0.calc_grav_at()
 
         Atmosphere_0.locate_gas()
         Atmosphere_0.add_gas()
@@ -187,6 +190,8 @@ class Atmosphere_0:
         self.T =  None # np.zeros(NP) or np.zeros((NP,NLOCATIONS)) #K
         self.MOLWT = None #np.zeros(NP) or np.zeros((NP,NLOCATIONS)) #kg mol-1
         self.GRAV = None #np.zeros(NP) or np.zeros((NP,NLOCATIONS))    
+        self.HYDROSTAT_PASSES = None #List of (H, GRAV) at the start of each pass of the last call to adjust_hydrostatH
+                                     #(used by calc_hydrostatH_derivatives; only valid until H, T or MOLWT change)
         self.VMR = None # np.zeros((NP,NVMR)) or np.zeros((NP,NVMR,NLOCATIONS)) 
         self.DUST = None # np.zeros((NP,NDUST)) or np.zeros((NP,NDUST,NLOCATIONS)) #particles per m3
         self.DUST_UNITS_FLAG = None # np.zeros(NDUST), -1 for legacy units (g cm^-3), None for standard (number m^-3)
@@ -773,6 +778,31 @@ class Atmosphere_0:
 
     ##################################################################################
 
+    def calc_dmolwt_dvmr(self):
+        """
+        Rate of change of the molecular weight (kg mol-1) with the vmr of each gas at each level, when the molecular
+        weight is calculated from the vmrs (AMFORM=1, as calc_molwt); None otherwise or with several locations
+
+        Outputs
+        ________
+
+        DMDQ(NP,NVMR) :: d MOLWT / d VMR
+        """
+        if self.AMFORM != AtmosphericProfileFormatEnum.CALC_MOLECULAR_WEIGHT_SCALE_VMR_TO_ONE or self.NLOCATIONS != 1:
+            return None
+        from archnemesis.Data.gas_data import gas_info
+        mass = np.zeros(self.NVMR)    #g mol-1
+        for i in range(self.NVMR):
+            if self.ISO[i]==0:
+                mass[i] = gas_info[str(self.ID[i])]['mmw']
+            else:
+                mass[i] = gas_info[str(self.ID[i])]['isotope'][str(self.ISO[i])]['mass']
+        vmrtot = self.VMR.sum(axis=1)
+        #MOLWT = sum(VMR*mass)/sum(VMR)/1000
+        return (mass[None,:]/1000. - self.MOLWT[:,None]) / vmrtot[:,None]
+
+    ##################################################################################
+
     def calc_molwt(self):
         """
         Subroutine to calculate the molecular weight of the atmosphere (kg/mol)
@@ -1050,6 +1080,7 @@ class Atmosphere_0:
                 ialt = ialt
 
             xdepth = 100.
+            self.HYDROSTAT_PASSES = []      #heights and gravity at the start of each pass (for the gradients)
             while xdepth>1:
 
                 h = np.zeros(self.NP)
@@ -1065,6 +1096,7 @@ class Atmosphere_0:
                 #Calculate the scale height
                 R = const.R
                 scale = R * self.T / (self.MOLWT * self.GRAV)   #scale height (m)
+                self.HYDROSTAT_PASSES.append((self.H.copy(), self.GRAV.copy()))
 
                 p[:] = self.P
                 if ((ialt>0) & (ialt<self.NP-1)):
@@ -1154,6 +1186,79 @@ class Atmosphere_0:
 
                 #Re-Calculate the gravity at each altitude level
                 self.calc_grav()
+
+    ##################################################################################
+
+    def calc_hydrostatH_derivatives(self):
+        """
+        Rate of change of the heights calculated by adjust_hydrostatH with the temperature and the molecular weight
+        at each level (pressures fixed). The heights satisfy
+
+            H[i] = H[i-1] - 0.5 (s[i-1] + s[i]) ln(P[i]/P[i-1]),   s = R T / (MOLWT g(H))
+
+        from the level closest to 0 m, in each pass of the last call to adjust_hydrostatH (with the gravity at the
+        heights of the previous pass).
+
+        Outputs
+        ________
+
+        DHDT(NP,NP) :: DHDT[i,j] is the rate of change of H[i] with T[j] (m K-1)
+        DHDM(NP,NP) :: DHDM[i,j] is the rate of change of H[i] with MOLWT[j] (m / (kg mol-1))
+        """
+        if self.NLOCATIONS != 1:
+            raise NotImplementedError('calc_hydrostatH_derivatives :: only implemented for NLOCATIONS = 1')
+
+        NP = self.NP
+        ialt = int(np.argmin(np.abs(self.H-0.0)))
+
+        #A[i,k] = dH[i]/ds[k] in one pass
+        A = np.zeros((NP,NP))
+        for i in range(ialt+1,NP):
+            lp = np.log(self.P[i]/self.P[i-1])
+            A[i,:] = A[i-1,:]
+            A[i,i-1] -= 0.5*lp
+            A[i,i] -= 0.5*lp
+        for i in range(ialt-1,-1,-1):
+            lp = np.log(self.P[i]/self.P[i+1])
+            A[i,:] = A[i+1,:]
+            A[i,i+1] -= 0.5*lp
+            A[i,i] -= 0.5*lp
+
+        #Passes of the last call to adjust_hydrostatH: each uses the gravity at the heights from the previous pass
+        #(the heights at the start of the first pass do not depend on this temperature profile)
+        passes = self.HYDROSTAT_PASSES
+        if not passes:
+            passes = [(self.H.copy(), self.GRAV.copy())]
+        DHDT = np.zeros((NP,NP))
+        DHDM = np.zeros((NP,NP))
+        for ipass, (hin, grav) in enumerate(passes):
+            scale = const.R * self.T / (self.MOLWT * grav)
+            if ipass == 0:
+                DHDT = A * (scale/self.T)[None,:]
+                DHDM = -A * (scale/self.MOLWT)[None,:]
+            else:
+                #Gravity at each level depends on the height of that level only
+                #(central differences of calc_grav)
+                dz = 1.0
+                dlngdh = (self.calc_grav_at(hin + dz) - self.calc_grav_at(hin - dz)) / (2.0*dz) / grav
+                DHDT = A @ (np.diag(scale/self.T) - (scale*dlngdh)[:,None]*DHDT)
+                DHDM = A @ (-np.diag(scale/self.MOLWT) - (scale*dlngdh)[:,None]*DHDM)
+        return DHDT, DHDM
+
+    ##################################################################################
+
+    def calc_grav_at(self, H):
+        """
+        Gravity (m s-2) at the heights H (m), as calculated by calc_grav, without changing the heights and gravity
+        stored in the class
+        """
+        saved = (self.H, self.GRAV, self.RADIUS)
+        try:
+            self.H = H
+            self.calc_grav()
+            return self.GRAV.copy()
+        finally:
+            self.H, self.GRAV, self.RADIUS = saved
 
     ##################################################################################
 

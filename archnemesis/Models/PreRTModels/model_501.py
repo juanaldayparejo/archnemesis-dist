@@ -33,6 +33,7 @@ class Model501(PreRTModelBase):
     """
 
     id: int = 501
+    optical_properties_only: bool = True        # changes the optical properties of the aerosols only
 
     def __init__(
         self,

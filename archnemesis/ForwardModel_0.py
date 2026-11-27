@@ -54,6 +54,7 @@ from archnemesis.enum import (
     RayleighScatteringModeEnum,
     ZenithAngleOriginEnum,
     AerosolPhaseFunctionCalculationModeEnum,
+    LayerTypeEnum,
 )
 
 import archnemesis.cfg.logs as logging
@@ -87,6 +88,18 @@ Forward Model Class.
 _DONE_GAS_SPECTROSCOPY_DATA_WARNING_ONCE_FLAG = False
 
 class ForwardModel_0:
+
+    _warned = set()   #Keys of the warnings already issued (warn_once)
+
+    @classmethod
+    def warn_once(cls, key, message):
+        """
+        Log a warning only the first time it is issued in this process (for warnings that would otherwise be repeated
+        in every forward model)
+        """
+        if key not in cls._warned:
+            cls._warned.add(key)
+            _lgr.warning(message)
     
     @classmethod
     def get_DONE_GAS_SPECTROSCOPY_DATA_WARNING_ONCE_FLAG(cls):
@@ -237,6 +250,17 @@ class ForwardModel_0:
         ###########################################
 
             ForwardModel_0.scloud11wave()
+            ForwardModel_0.scloud11waveg()
+            ForwardModel_0.scloud11wave_inputs()
+
+        Analytical gradients
+        ###########################################
+
+            ForwardModel_0.append_gradient_rows()
+            ForwardModel_0.map2pro_layers()
+            ForwardModel_0.optical_property_jacobian()
+            ForwardModel_0.hydrostatic_height_derivatives()
+            ForwardModel_0.renormalise_dust_xmap()
             
         Error checks
         ###########################################
@@ -368,6 +392,24 @@ class ForwardModel_0:
         self.TelluricX = deepcopy(Telluric)
         self.EmissionsX = deepcopy(Emissions)
         self.PathX = None
+
+        #Intermediate derivatives of the analytical Jacobian (nemesisfmg and the other gradient forward models)
+        self.optical_gradients = None   #List of the optical property derivatives of the models that change the aerosol
+                                        #optical properties (set to a list only while nemesisfmg calls subprofretg; see
+                                        #optical_property_jacobian for the format of each record)
+        self.dTAUGAS_DLNP = None        #(NWAVE,NG,NLAY) d TAUGAS / d ln(PRESS) of each layer
+        self.dTAURAY = None             #(NWAVE,NLAY,NVMR) d TAURAY / d AMOUNT of each gas
+        self.dTAUCLSCAT = None          #(NWAVE,NLAY,NDUST) d (aerosol scattering optical depth) / d CONT
+        self.extra_rows = None          #Extra rows of the optical depth derivatives in CIRSrad (append_gradient_rows)
+        self.dSPEC_PRESS = None         #(NWAVE,NLAYIN,NPATH) d SPEC / d ln(PRESS) of each layer
+        self.dSPEC_DELH = None          #(NWAVE,NLAYIN,NPATH) d SPEC / d ln(DELH) of each layer
+        self.dSPEC_KEXT = None          #(NWAVE,NPOP,NPATH) d SPEC / d (extinction cross section) of each population
+        self.dSPEC_KSCA = None          #(NWAVE,NPOP,NPATH) d SPEC / d (scattering cross section) of each population
+        self.dSPEC_PHASE = None         #(NPATH,NWAVE,NDUST,NF+1,2,NMU,NMU) d SPEC / d (phase matrices)
+
+        #Threads used by the multiple scattering calculation (groups of wavelengths in parallel); jacobian_nemesis sets
+        #it to NCores for the analytical part of the Jacobian
+        self.scattering_threads = 1
 
     ###############################################################################################
     ###############################################################################################
@@ -716,16 +758,7 @@ class ForwardModel_0:
 
                 #Mapping the gradients from Layer properties to Profile properties
                 _lgr.info('Mapping gradients from Layer to Profile')
-                #Calculating the elements from NVMR+2+NDUST that need to be mapped
-                incpar = []
-                for i in range(self.AtmosphereX.NVMR+2+self.AtmosphereX.NDUST):
-                    if np.mean(xmap[:,i,:])!=0.0:
-                        incpar.append(i)
-
-                if len(incpar)>0:
-                    dSPEC2 = map2pro(dSPEC3,self.SpectroscopyX.NWAVE,self.AtmosphereX.NVMR,self.AtmosphereX.NDUST,self.AtmosphereX.NP,self.PathX.NPATH,self.PathX.NLAYIN,self.PathX.LAYINC,self.LayerX.DTE,self.LayerX.DAM,self.LayerX.DCO,INCPAR=incpar)
-                else:
-                    dSPEC2 = np.zeros((self.SpectroscopyX.NWAVE,self.AtmosphereX.NVMR+2+self.AtmosphereX.NDUST,self.AtmosphereX.NP,self.PathX.NPATH))
+                dSPEC2 = self.map2pro_layers(dSPEC3, xmap)
                 del dSPEC3
 
                 #Mapping the gradients from Profile properties to elements in state vector
@@ -1108,13 +1141,7 @@ class ForwardModel_0:
 
                 #Mapping the gradients from Layer properties to Profile properties
                 _lgr.info('Mapping gradients from Layer to Profile')
-                #Calculating the elements from NVMR+2+NDUST that need to be mapped
-                incpar = []
-                for i in range(self.AtmosphereX.NVMR+2+self.AtmosphereX.NDUST):
-                    if np.mean(xmap[:,i,:])!=0.0:
-                        incpar.append(i)
-
-                dSPECOUT1 = map2pro(dSPECOUT2,self.SpectroscopyX.NWAVE,self.AtmosphereX.NVMR,self.AtmosphereX.NDUST,self.AtmosphereX.NP,self.PathX.NPATH,self.PathX.NLAYIN,self.PathX.LAYINC,self.LayerX.DTE,self.LayerX.DAM,self.LayerX.DCO,INCPAR=incpar)
+                dSPECOUT1 = self.map2pro_layers(dSPECOUT2, xmap)
                 #(NWAVE,NVMR+2+NDUST,NPRO,NPATH)
                 del dSPECOUT2
 
@@ -1214,13 +1241,7 @@ class ForwardModel_0:
 
             #Mapping the gradients from Layer properties to Profile properties
             _lgr.info('Mapping gradients from Layer to Profile')
-            #Calculating the elements from NVMR+2+NDUST that need to be mapped
-            incpar = []
-            for i in range(self.AtmosphereX.NVMR+2+self.AtmosphereX.NDUST):
-                if np.mean(xmap[:,i,:])!=0.0:
-                    incpar.append(i)
-
-            dSPECOUT1 = map2pro(dSPECOUT2,self.SpectroscopyX.NWAVE,self.AtmosphereX.NVMR,self.AtmosphereX.NDUST,self.AtmosphereX.NP,self.PathX.NPATH,self.PathX.NLAYIN,self.PathX.LAYINC,self.LayerX.DTE,self.LayerX.DAM,self.LayerX.DCO,INCPAR=incpar)
+            dSPECOUT1 = self.map2pro_layers(dSPECOUT2, xmap)
             #(NWAVE,NVMR+2+NDUST,NPRO,NPATH)
             del dSPECOUT2
 
@@ -1478,13 +1499,7 @@ class ForwardModel_0:
 
         #Mapping the gradients from Layer properties to Profile properties
         _lgr.info('Mapping gradients from Layer to Profile')
-        #Calculating the elements from NVMR+2+NDUST that need to be mapped
-        incpar = []
-        for i in range(self.AtmosphereX.NVMR+2+self.AtmosphereX.NDUST):
-            if np.mean(xmap[:,i,:])!=0.0:
-                incpar.append(i)
-
-        dSPECOUT1 = map2pro(dSPECOUT2,self.SpectroscopyX.NWAVE,self.AtmosphereX.NVMR,self.AtmosphereX.NDUST,self.AtmosphereX.NP,self.PathX.NPATH,self.PathX.NLAYIN,self.PathX.LAYINC,self.LayerX.DTE,self.LayerX.DAM,self.LayerX.DCO,INCPAR=incpar)
+        dSPECOUT1 = self.map2pro_layers(dSPECOUT2, xmap)
         #(NWAVE,NVMR+2+NDUST,NPRO,NPATH)
         del dSPECOUT2
 
@@ -1955,13 +1970,7 @@ class ForwardModel_0:
 
             #Mapping the gradients from Layer properties to Profile properties
             _lgr.info('Mapping gradients from Layer to Profile')
-            #Calculating the elements from NVMR+2+NDUST that need to be mapped
-            incpar = []
-            for i in range(self.AtmosphereX.NVMR+2+self.AtmosphereX.NDUST):
-                if np.mean(xmap[:,i,:])!=0.0:
-                    incpar.append(i)
-
-            dSPECOUT1 = map2pro(dSPECOUT2,self.SpectroscopyX.NWAVE,self.AtmosphereX.NVMR,self.AtmosphereX.NDUST,self.AtmosphereX.NP,self.PathX.NPATH,self.PathX.NLAYIN,self.PathX.LAYINC,self.LayerX.DTE,self.LayerX.DAM,self.LayerX.DCO,INCPAR=incpar)
+            dSPECOUT1 = self.map2pro_layers(dSPECOUT2, xmap)
             #(NWAVE,NVMR+2+NDUST,NPRO,NPATH)
             del dSPECOUT2
 
@@ -2074,16 +2083,7 @@ class ForwardModel_0:
             
             _lgr.info("Mapping gradients from Profile to State Vector")
             
-            #Calculating the elements from NVMR+2+NDUST that need to be mapped
-            incpar = []
-            for i in range(self.AtmosphereX.NVMR+2+self.AtmosphereX.NDUST):
-                if np.mean(xmap[:,i,:])!=0.0:
-                    incpar.append(i)
-
-            if len(incpar)>0:
-                dSPEC2X = map2pro(dSPEC3X,self.SpectroscopyX.NWAVE,self.AtmosphereX.NVMR,self.AtmosphereX.NDUST,self.AtmosphereX.NP,self.PathX.NPATH,self.PathX.NLAYIN,self.PathX.LAYINC,self.LayerX.DTE,self.LayerX.DAM,self.LayerX.DCO,INCPAR=incpar)
-            else:
-                dSPEC2X = np.zeros((self.SpectroscopyX.NWAVE,self.AtmosphereX.NVMR+2+self.AtmosphereX.NDUST,self.AtmosphereX.NP,self.PathX.NPATH))
+            dSPEC2X = self.map2pro_layers(dSPEC3X, xmap)
             del dSPEC3X
 
             #Mapping the gradients from Profile properties to elements in state vector
@@ -2308,9 +2308,16 @@ class ForwardModel_0:
 
             DESCRIPTION :
 
-                This function calculates the Jacobian matrix by calling nx+1 times nemesisSOfm().
-                This routine is set up so that each forward model is calculated in parallel,
-                increasing the computational speed of the code
+                This function calculates the measurement vector and the Jacobian matrix. With analytical_gradient=True,
+                the derivatives available analytically are calculated with the forward model (nemesisfmg and the
+                equivalents for the other observation types), and the rest of the state vector by finite differences,
+                with the forward models calculated in parallel (NCores).
+
+                The analytical derivatives include terms that NEMESIS (layerg, forwardnogX) leaves out, such as the
+                change of the layer heights, pressures and amounts with temperature, so they can differ from those of
+                NEMESIS; they agree with finite differences of the forward model.
+
+                Fixed elements of the state vector (FIX=1) have zero columns in the Jacobian.
 
             INPUTS :
 
@@ -2367,13 +2374,39 @@ class ForwardModel_0:
         # Calculating the first forward model and the analytical part of Jacobian
         #################################################################################
 
+        #Forward model used for the analytical part of the Jacobian
+        nemesis_method = self.select_nemesis_fm(
+            nemesisSO=nemesisSO,
+            nemesisL=nemesisL,
+            nemesisC=nemesisC,
+            nemesisdisc=nemesisdisc,
+            nemesisPT=nemesisPT,
+            analytical_gradient=True
+        )
+        #Multiple scattering gradients (adjoint) and aerosol optical property gradients are only included in nemesisfmg
+        full_gradients = nemesis_method.func == self.nemesisfmg
+
         #self.Variables.NUM[:] = 1     #Uncomment for trying numerical differentiation
-        if self.Scatter.ISCAT != ScatteringCalculationModeEnum.THERMAL_EMISSION:
-            self.Variables.NUM[:] = 1  #If scattering is present, gradients are calculated numerically
-        
+        if self.Scatter.ISCAT == ScatteringCalculationModeEnum.MULTIPLE_SCATTERING:
+            if not full_gradients:
+                self.Variables.NUM[:] = 1  #Multiple scattering gradients only with nemesisfmg
+        elif self.Scatter.ISCAT != ScatteringCalculationModeEnum.THERMAL_EMISSION:
+            self.Variables.NUM[:] = 1  #Other scattering calculations: gradients calculated numerically
+        if self.Layer.LAYTYP == LayerTypeEnum.EQUAL_PATH_LENGTH:
+            self.Variables.NUM[:] = 1  #The layer derivatives do not include the change of the heights for LAYTYP=3
+
         if analytical_gradient is False:
-            self.Variables.NUM[:] = 1  
-        
+            self.Variables.NUM[:] = 1
+
+        #Models that only change the optical properties of the aerosols have analytical gradients if they calculate
+        #their derivatives and the forward model includes them; the others are calculated numerically
+        ix = 0
+        for model in self.Variables.models:
+            nx = model.n_state_vector_entries
+            if model.optical_properties_only and not (full_gradients and model.optical_gradients_available):
+                self.Variables.NUM[ix:ix+nx] = 1
+            ix += nx
+
         ian1 = np.where(self.Variables.NUM==0)  #Gradients calculated using CIRSradg
         ian1 = ian1[0]
 
@@ -2383,16 +2416,13 @@ class ForwardModel_0:
         if len(ian1)>0:
 
             _lgr.info('Calculating analytical part of the Jacobian :: Calling nemesisfmg ')
-            nemesis_method = self.select_nemesis_fm(
-                nemesisSO=nemesisSO,
-                nemesisL=nemesisL,
-                nemesisC=nemesisC,
-                nemesisdisc=nemesisdisc, 
-                nemesisPT=nemesisPT,
-                analytical_gradient=True
-            )
-
-            SPECMOD,dSPECMOD = nemesis_method()
+            #The analytical part is a single forward model with gradients: the multiple scattering calculation
+            #(the most expensive part) uses NCores threads
+            self.scattering_threads = NCores if NCores is not None else 1
+            try:
+                SPECMOD,dSPECMOD = nemesis_method()
+            finally:
+                self.scattering_threads = 1
                 
             #Re-shaping the arrays to create the measurement vector and Jacobian matrix
             YN = np.zeros(self.Measurement.NY)
@@ -2474,6 +2504,9 @@ class ForwardModel_0:
             if self.Variables.FIX[inum[i]] == 0:
                 dx = xnx[inum[i],inum[i]+1] - xnx[inum[i],0]   #Step actually applied to this element
                 KK[:,inum[i]] = (YNtot[:,ifm]-YN)/dx
+
+        #Fixed elements of the state vector (FIX=1) have zero gradients, whichever way the rest is calculated
+        KK[:,np.asarray(self.Variables.FIX)==1] = 0.0
 
         #Restoring the unperturbed state vector (execute_fm overwrites it when run in this process)
         self.Variables.XN = xnx[:,0].copy()
@@ -2667,6 +2700,20 @@ class ForwardModel_0:
                         
             self.AtmosphereX.adjust_VMR(ISCALE=ISCALE)
             self.AtmosphereX.calc_molwt()
+
+            #The gases that are not retrieved are scaled so that the vmrs add up to 1 at each level:
+            #q_j = q_j,ref (1-S1)/(sum of q_k,ref not retrieved), with S1 the sum of the retrieved vmrs, so that
+            #dq_j/dx = -q_j dS1/dx / (1-S1)
+            if (xmap is not None) and np.any(ISCALE==0) and np.any(ISCALE==1):
+                if xmap.ndim==3:
+                    VMR = self.AtmosphereX.VMR
+                    S1 = VMR[:,ISCALE==0].sum(axis=1)                                    #(NP)
+                    dS1dx = xmap[:,np.where(ISCALE==0)[0],:].sum(axis=1)                 #(NX,NP)
+                    for j in np.where(ISCALE==1)[0]:
+                        xmap[:,j,:] = xmap[:,j,:] - dS1dx * (VMR[:,j] / (1.0-S1))[None,:]
+                else:
+                    self.warn_once('vmr_scaling_locations',
+                                   'subprofretg :: scaling of the vmrs to add up to 1 not accounted for in the gradients with multiple locations')
 
         
         
@@ -3266,7 +3313,7 @@ class ForwardModel_0:
             Layer.LAYHT = Scatter.SOL_ANG * 1.0e3
             Layer.LAYANG = 90.0
 
-        Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
+        Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT, **self.hydrostatic_height_derivatives(Atmosphere))
 
         #Setting the flags for the Path and calculation types
         ##############################################################################
@@ -3476,7 +3523,7 @@ class ForwardModel_0:
         Layer.LAYANG = 90.0
 
         #Calculating the atmospheric layering
-        Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
+        Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT, **self.hydrostatic_height_derivatives(Atmosphere))
 
         #Based on the atmospheric layerinc, we calculate each required atmospheric path to model the measurements
         #############################################################################################################
@@ -3671,7 +3718,7 @@ class ForwardModel_0:
         Layer.LAYANG = 90.0
 
         #Calculating the atmospheric layering
-        Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
+        Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT, **self.hydrostatic_height_derivatives(Atmosphere))
 
         #Based on the atmospheric layerinc, we calculate each required atmospheric path to model the measurements
         #############################################################################################################
@@ -3896,7 +3943,7 @@ class ForwardModel_0:
         Layer.LAYANG = 90.0
         
         #Calculating the atmospheric layering
-        Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
+        Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT, **self.hydrostatic_height_derivatives(Atmosphere))
 
         #Based on the atmospheric layering, we calculate each required atmospheric path to model the measurements
         #############################################################################################################
@@ -3927,7 +3974,9 @@ class ForwardModel_0:
 
     ###############################################################################################
     def calculate_gaseous_line_opacity(self, return_grad=False):
-                
+
+        self.dTAUGAS_DLNP = None    #Rate of change of the opacity with ln(PRESS) of each layer (NWAVE,NG,NLAY)
+
         if self.SpectroscopyX.NGAS>0:
         
             TAUGAS = np.zeros([self.SpectroscopyX.NWAVE,self.SpectroscopyX.NG,self.LayerX.NLAY,self.SpectroscopyX.NGAS])  #Vertical opacity of each gas in each self.LayerX
@@ -3944,7 +3993,8 @@ class ForwardModel_0:
 
                 #Calculating the cross sections for each gas in each self.LayerX
                 if return_grad:
-                    k,dkdT = self.SpectroscopyX.calc_klblg(self.LayerX.NLAY,self.LayerX.PRESS/ATM_TO_PASCAL,self.LayerX.TEMP)
+                    k,dkdT,dkdlnp = self.SpectroscopyX.calc_klblg(self.LayerX.NLAY,self.LayerX.PRESS/ATM_TO_PASCAL,self.LayerX.TEMP,return_dlnp=True)
+                    self.dTAUGAS_DLNP = np.zeros((self.SpectroscopyX.NWAVE,self.SpectroscopyX.NG,self.LayerX.NLAY))
                 else:
                     k = self.SpectroscopyX.calc_klbl(self.LayerX.NLAY,self.LayerX.PRESS/ATM_TO_PASCAL,self.LayerX.TEMP)
 
@@ -3960,6 +4010,7 @@ class ForwardModel_0:
                     if return_grad:
                         dTAUGAS[:,0,IGAS,:] = k[:,:,i] * SQ_CM_TO_SQ_METER  #dTAUGAS/dAMOUNT (m2)
                         dTAUGAS[:,0,self.AtmosphereX.NVMR,:] = dTAUGAS[:,0,self.AtmosphereX.NVMR,:] + dkdT[:,:,i] * VLOSDENS #dTAUGAS/dT
+                        self.dTAUGAS_DLNP[:,0,:] += dkdlnp[:,:,i] * VLOSDENS #dTAUGAS/dln(PRESS)
 
                 #Combining the gaseous opacity in each self.LayerX
                 TAUGAS = np.sum(TAUGAS,3) #(NWAVE,NG,NLAY)
@@ -3999,7 +4050,7 @@ class ForwardModel_0:
             elif self.SpectroscopyX.ILBL == SpectralCalculationModeEnum.K_TABLES:    #K-table
                 #Calculating the k-coefficients for each gas in each self.LayerX
                 if return_grad:
-                    k_gas,dkgasdT = self.SpectroscopyX.calc_kg(self.LayerX.NLAY,self.LayerX.PRESS/ATM_TO_PASCAL,self.LayerX.TEMP) # (NWAVE,NG,NLAY,NGAS)
+                    k_gas,dkgasdT,dkgasdlnp = self.SpectroscopyX.calc_kg(self.LayerX.NLAY,self.LayerX.PRESS/ATM_TO_PASCAL,self.LayerX.TEMP,return_dlnp=True) # (NWAVE,NG,NLAY,NGAS)
                 else:
                     k_gas = self.SpectroscopyX.calc_k(self.LayerX.NLAY,self.LayerX.PRESS/ATM_TO_PASCAL,self.LayerX.TEMP) # (NWAVE,NG,NLAY,NGAS) 
 
@@ -4011,7 +4062,9 @@ class ForwardModel_0:
 
                 #Combining the k-distributions of the different gases in each self.LayerX, as well as their gradients
                 if return_grad:
-                    k_layer,dk_layer = k_overlapg_fast(self.SpectroscopyX.DELG,k_gas,dkgasdT,f_gas)
+                    #Overlap of the k-distributions with the derivatives with respect to the amounts, the temperature
+                    #and ln(PRESS) of each layer (the overlap is linear in the derivatives of the k-coefficients)
+                    k_layer,dk_layer = k_overlapg_fast(self.SpectroscopyX.DELG,k_gas,np.stack([dkgasdT,dkgasdlnp],axis=-1),f_gas)
                     
                     #Calculating the gradients of each self.LayerX and for each gas
                     for i in range(self.SpectroscopyX.NGAS):
@@ -4019,6 +4072,9 @@ class ForwardModel_0:
                         dTAUGAS[:,:,IGAS,:] = dk_layer[:,:,:,i] * SQ_CM_TO_SQ_METER  #dTAU/dAMOUNT (m2)
 
                     dTAUGAS[:,:,self.AtmosphereX.NVMR,:] = dk_layer[:,:,:,self.SpectroscopyX.NGAS] #dTAU/dT
+
+                    #Rate of change with ln(PRESS) of each layer
+                    self.dTAUGAS_DLNP = dk_layer[:,:,:,self.SpectroscopyX.NGAS+1]
                 else:
                     k_layer = k_overlap_fast(self.SpectroscopyX.DELG,k_gas,f_gas)
                     
@@ -4050,6 +4106,105 @@ class ForwardModel_0:
             self.LayerX.TAUCIA = TAUCIA
         
         return TAUCIA, dTAUCIA
+
+    def append_gradient_rows(self, dTAUTOT_LAYINC, return_grad, include_tau_gas=True, include_tau_cia=True):
+        """
+            FUNCTION NAME : append_gradient_rows()
+
+            DESCRIPTION : Appends to the derivatives of the layer optical depths the rows for the derivatives that do
+                          not go through the layer properties mapped by map2pro (NVMR+2+NDUST rows). These rows are
+                          carried through the radiative transfer like the others, and CIRSrad removes them from its
+                          output and stores the corresponding derivatives of the spectrum in:
+
+                            self.dSPEC_PRESS(NWAVE,NLAYIN,NPATH) :: d SPEC / d ln(PRESS) of each layer. The line opacity
+                                depends on the layer pressure, which changes with the profiles (absorber-weighted
+                                integration, hydrostatic heights). Mapped onto the profiles by map2pro.
+                            self.dSPEC_DELH(NWAVE,NLAYIN,NPATH) :: d SPEC / d ln(DELH) of each layer. The collision-
+                                induced absorption depends on the density (TOTAM/DELH), and the layer thicknesses
+                                change with the profiles if the heights are in hydrostatic equilibrium. Mapped onto the
+                                profiles by map2pro.
+                            self.dSPEC_KEXT, self.dSPEC_KSCA(NWAVE,NPOP,NPATH) :: d SPEC / d (extinction, scattering
+                                cross section) of each aerosol population with optical property derivatives
+                                (self.optical_gradients), summed over layers. Used by optical_property_jacobian.
+
+                          The rows are only included for transmission, thermal emission and multiple scattering
+                          calculations, and when the corresponding layer derivatives are available (the aerosol cross
+                          section rows only with optical gradients, i.e. in nemesisfmg).
+
+            INPUTS :
+
+                dTAUTOT_LAYINC(NWAVE,NG,NVMR+2+NDUST,NLAYIN,NPATH) :: Derivatives of the line-of-sight optical depths
+                return_grad :: If False, nothing is appended
+                include_tau_gas, include_tau_cia :: As in CIRSrad
+
+            OUTPUTS :
+
+                dTAUTOT_LAYINC(NWAVE,NG,NVMR+2+NDUST+NEXTRA,NLAYIN,NPATH) :: With the extra rows
+                self.extra_rows :: Indices of the extra rows (keys 'press', 'delh', 'kext', 'ksca') and the aerosol
+                                   populations of the 'kext' and 'ksca' rows ('pops')
+
+            CALLING SEQUENCE:
+
+                dTAUTOT_LAYINC = ForwardModel.append_gradient_rows(dTAUTOT_LAYINC, return_grad)
+
+            MODIFICATION HISTORY : Joe Penn (26/11/2026)
+        """
+        self.dSPEC_PRESS = None
+        self.dSPEC_DELH = None
+        self.dSPEC_KEXT = None
+        self.dSPEC_KSCA = None
+        self.dSPEC_PHASE = None
+        self.extra_rows = dict(delh=None, press=None, kext=[], ksca=[], pops=[])
+        if not return_grad:
+            return dTAUTOT_LAYINC
+
+        #Only for the calculations whose gradients go through dTAUTOT_LAYINC: transmission, thermal emission and
+        #multiple scattering
+        IMODX = PathCalcEnum(np.unique(self.PathX.IMOD)[0])
+        transmission = not ((PathCalcEnum.ABSORBTION | PathCalcEnum.THERMAL_EMISSION | PathCalcEnum.MULTIPLE_SCATTERING
+                             | PathCalcEnum.SINGLE_SCATTERING_PLANE_PARALLEL) & IMODX)
+        if PathCalcEnum.ABSORBTION in IMODX:
+            return dTAUTOT_LAYINC
+        if not (transmission or (PathCalcEnum.THERMAL_EMISSION in IMODX)
+                or ((PathCalcEnum.MULTIPLE_SCATTERING in IMODX) and (PathCalcEnum.DOWNWARD_FLUX not in IMODX)
+                    and (PathCalcEnum.SINGLE_SCATTERING_PLANE_PARALLEL not in IMODX))):
+            return dTAUTOT_LAYINC
+
+        NPAR = dTAUTOT_LAYINC.shape[2]
+        LAYINC = self.PathX.LAYINC
+        SCALE = self.PathX.SCALE
+        rows = []
+
+        #Layer pressure: d tau / d ln(PRESS) of the line opacity
+        if include_tau_gas and self.dTAUGAS_DLNP is not None and self.LayerX.DLNP_T is not None:
+            self.extra_rows['press'] = NPAR + len(rows)
+            rows.append(self.dTAUGAS_DLNP[:,:,LAYINC] * SCALE)
+
+        #Layer thickness: d tau / d ln(DELH) = -TAUCIA
+        if include_tau_cia and self.LayerX.TAUCIA is not None and self.LayerX.DLNDELH_T is not None:
+            dTAUDELH = -self.LayerX.TAUCIA[:,None,LAYINC] * SCALE     #(NWAVE,1,NLAYIN,NPATH)
+            self.extra_rows['delh'] = NPAR + len(rows)
+            rows.append(np.repeat(dTAUDELH, dTAUTOT_LAYINC.shape[1], axis=1))
+
+        #Extinction cross sections of the aerosol populations: d tau / d KEXT = CONT (m-2)
+        if self.optical_gradients:
+            self.extra_rows['pops'] = sorted({rec['idust'] for rec in self.optical_gradients})
+        for idust in self.extra_rows['pops']:
+            dTAUK = self.LayerX.CONT[LAYINC,idust] * SQ_CM_TO_SQ_METER * SCALE     #(NLAYIN,NPATH)
+            self.extra_rows['kext'].append(NPAR + len(rows))
+            rows.append(np.broadcast_to(dTAUK, dTAUTOT_LAYINC.shape[0:2] + dTAUK.shape))
+
+        #Scattering cross sections: the scattering optical depth is not part of TAUTOT, so these rows are filled by
+        #the multiple scattering calculation (scloud11waveg)
+        for idust in self.extra_rows['pops']:
+            self.extra_rows['ksca'].append(NPAR + len(rows))
+            rows.append(np.zeros(dTAUTOT_LAYINC.shape[0:2] + dTAUTOT_LAYINC.shape[3:]))
+
+        if len(rows) > 0:
+            dTAUTOT_LAYINC = np.concatenate([dTAUTOT_LAYINC, np.stack(rows, axis=2)], axis=2)
+        return dTAUTOT_LAYINC
+
+    ###############################################################################################
 
     def calculate_layer_opacity(self, return_grad=False,
                                       include_tau_gas=True,
@@ -4111,10 +4266,11 @@ class ForwardModel_0:
 
         TAURAY,dTAURAY = self.calc_tau_rayleigh(MakePlot=False)  #(NWAVE,NLAY)
         self.LayerX.TAURAY = TAURAY
+        self.dTAURAY = dTAURAY if return_grad else None  #Kept for the multiple scattering gradients
         
         if return_grad and (dTAURAY is not None):
             for i in range(self.AtmosphereX.NVMR):
-                dTAUCON[:,i,:] = dTAUCON[:,i,:] + dTAURAY[:,:] #dTAURAY/dAMOUNT (m2)
+                dTAUCON[:,i,:] = dTAUCON[:,i,:] + dTAURAY[:,:,i] #dTAURAY/dAMOUNT (m2)
         
 
         #Calculating the vertical opacity by aerosols from the extinction coefficient and single scattering albedo
@@ -4140,6 +4296,7 @@ class ForwardModel_0:
         self.LayerX.TAUDUST = TAUDUST
         self.LayerX.TAUSCAT = TAUSCAT
         self.LayerX.TAUCLSCAT = TAUCLSCAT
+        self.dTAUCLSCAT = dTAUCLSCAT if return_grad else None  #Kept for the multiple scattering gradients
         
         if return_grad:
             for i in range(self.ScatterX.NDUST):
@@ -4314,7 +4471,7 @@ class ForwardModel_0:
         
         SPECOUT = np.zeros([self.SpectroscopyX.NWAVE,self.SpectroscopyX.NG,self.PathX.NPATH])
         if return_grad:
-            dSPECOUT = np.zeros([self.SpectroscopyX.NWAVE,self.SpectroscopyX.NG,self.AtmosphereX.NVMR+2+self.ScatterX.NDUST,self.PathX.NLAYIN.max(),self.PathX.NPATH])
+            dSPECOUT = np.zeros([self.SpectroscopyX.NWAVE,self.SpectroscopyX.NG,dTAUTOT_LAYINC.shape[2],self.PathX.NLAYIN.max(),self.PathX.NPATH])
             dTSURF = np.zeros((self.SpectroscopyX.NWAVE,self.SpectroscopyX.NG,self.PathX.NPATH))
         else:
             dSPECOUT = None
@@ -4514,8 +4671,17 @@ class ForwardModel_0:
 
     def calculate_multiple_scattering_spectrum(
             self,
-            return_grad = False
-        )->np.ndarray:
+            return_grad = False,
+            dTAUTOT_LAYINC = None,
+        )->np.ndarray | tuple[np.ndarray,np.ndarray,np.ndarray]:
+        """
+        Spectrum with the multiple scattering (adding-doubling) calculation
+
+        If return_grad, also returns the gradients with respect to the layer properties in the same form as
+        calculate_thermal_emission_spectrum, from the derivatives calculated in reverse mode (scloud11wave_adjoint):
+        dSPECOUT(NWAVE,NG,NVMR+2+NDUST,NLAYIN,NPATH) and dTSURF(NWAVE,NG,NPATH). dTAUTOT_LAYINC are the derivatives of
+        the line-of-sight opacities from calculate_layer_opacity.
+        """
         _lgr.info('CIRSrad :: Performing multiple scattering calculation')
         _lgr.info(f"CIRSrad :: NF =  {(self.ScatterX.NF,'; NMU = ',self.ScatterX.NMU,'; NPHI = ',self.ScatterX.NPHI)}")
         _lgr.debug(f'{self.PathX.EMISS_ANG=} {self.PathX.SOL_ANG=} {self.PathX.AZI_ANG=}')
@@ -4539,6 +4705,9 @@ class ForwardModel_0:
             xfac=np.pi*4.*np.pi*((self.AtmosphereX.RADIUS)*1.0e2)**2. 
         
         #Calculating the radiance
+        if return_grad:
+            return self.scloud11waveg(self.SpectroscopyX.WAVE,self.ScatterX,self.SurfaceX,self.LayerX,self.MeasurementX,self.PathX,solar,dTAUTOT_LAYINC)
+
         SPECOUT = self.scloud11wave(self.SpectroscopyX.WAVE,self.ScatterX,self.SurfaceX,self.LayerX,self.MeasurementX,self.PathX, solar)
         
         return SPECOUT
@@ -4609,6 +4778,11 @@ class ForwardModel_0:
         #TAUTOT_PATH is the line-of-sight opacity integrated across all layers (NWAVE,NG,NPATH)
         #dTAUTOT_LAYINC are the derivatives of the line-of-sight opacity in each layer and path for each atmospheric parameter
 
+        #Derivatives that do not go through the layer properties mapped by map2pro (layer pressure, layer thickness,
+        #aerosol cross sections) are carried as extra rows of dTAUTOT_LAYINC (see append_gradient_rows)
+        NPAR = self.AtmosphereX.NVMR+2+self.ScatterX.NDUST
+        dTAUTOT_LAYINC = self.append_gradient_rows(dTAUTOT_LAYINC, return_grad, include_tau_gas, include_tau_cia)
+
         #Calculating the line-of-sight emission of each layer (non thermal emission)
         ############################################################################
 
@@ -4656,7 +4830,7 @@ class ForwardModel_0:
         
         SPECOUT = np.zeros([self.SpectroscopyX.NWAVE,self.SpectroscopyX.NG,self.PathX.NPATH])
         if return_grad:
-            dSPECOUT = np.zeros([self.SpectroscopyX.NWAVE,self.SpectroscopyX.NG,self.AtmosphereX.NVMR+2+self.ScatterX.NDUST,self.PathX.NLAYIN.max(),self.PathX.NPATH])
+            dSPECOUT = np.zeros([self.SpectroscopyX.NWAVE,self.SpectroscopyX.NG,dTAUTOT_LAYINC.shape[2],self.PathX.NLAYIN.max(),self.PathX.NPATH])
             dTSURF = np.zeros((self.SpectroscopyX.NWAVE,self.SpectroscopyX.NG,self.PathX.NPATH))
         else:
             dSPECOUT = None
@@ -4676,13 +4850,20 @@ class ForwardModel_0:
             SPECOUT, dSPECOUT, dTSURF = self.calculate_thermal_emission_spectrum(TAUTOT_LAYINC, dTAUTOT_LAYINC, EMITOT_LAYINC, dEMITOT_LAYINC, return_grad)
         
         elif PathCalcEnum.SINGLE_SCATTERING_PLANE_PARALLEL in IMODM: #Single scattering calculation
+            if return_grad:
+                raise NotImplementedError('error in CIRSrad :: analytical gradients not available for single scattering calculations')
             SPECOUT = self.calculate_single_scattering_plane_parallel_spectrum(TAUTOT_LAYINC, return_grad)
         
         elif (PathCalcEnum.DOWNWARD_FLUX | PathCalcEnum.MULTIPLE_SCATTERING) in IMODM: #Downwards flux (bottom) calculation (scattering)
+            if return_grad:
+                raise NotImplementedError('error in CIRSrad :: analytical gradients not available for downward flux calculations')
             SPECOUT = self.calculate_downward_multiple_scattering_spectrum(return_grad)
         
         elif PathCalcEnum.MULTIPLE_SCATTERING in IMODM: #Multiple scattering calculation
-            SPECOUT = self.calculate_multiple_scattering_spectrum(return_grad)
+            if return_grad:
+                SPECOUT, dSPECOUT, dTSURF = self.calculate_multiple_scattering_spectrum(return_grad, dTAUTOT_LAYINC)
+            else:
+                SPECOUT = self.calculate_multiple_scattering_spectrum(return_grad)
         
         else:
             raise NotImplementedError(f'error in CIRSrad :: Calculation type "{IMODM}" not included in CIRSrad')
@@ -4693,6 +4874,15 @@ class ForwardModel_0:
         if return_grad:
             dSPECOUT = np.nan_to_num(np.tensordot(dSPECOUT, self.SpectroscopyX.DELG, axes=([1],[0]))) #(WAVE,NGAS+2+NDUST,NLAYIN,NPATH)
             dTSURF = np.tensordot(dTSURF, self.SpectroscopyX.DELG, axes=([1],[0])) #NWAVE,NPATH
+            if self.extra_rows['delh'] is not None:
+                self.dSPEC_DELH = dSPECOUT[:,self.extra_rows['delh'],:,:]
+            if self.extra_rows['press'] is not None:
+                self.dSPEC_PRESS = dSPECOUT[:,self.extra_rows['press'],:,:]
+            if len(self.extra_rows['pops']) > 0:
+                #Summed over the layers: the cross sections are the same in all layers
+                self.dSPEC_KEXT = dSPECOUT[:,self.extra_rows['kext'],:,:].sum(axis=2)    #(NWAVE,NPOP,NPATH)
+                self.dSPEC_KSCA = dSPECOUT[:,self.extra_rows['ksca'],:,:].sum(axis=2)
+            dSPECOUT = dSPECOUT[:,0:NPAR,:,:]
             return SPECOUT, dSPECOUT, dTSURF
         else:
             return SPECOUT
@@ -4968,6 +5158,206 @@ class ForwardModel_0:
             
         return tau_cia_layer,dtau_cia_layer
 
+    def optical_property_jacobian(self):
+        """
+        Gradients of the spectrum with respect to the state vector elements of the models of the aerosol optical
+        properties (self.optical_gradients, filled by the models in subprofretg): the derivatives of the extinction and
+        scattering cross sections and of the phase function at the wavelengths of Scatter (for each model) are
+        interpolated to the calculation wavelengths as in calc_tau_dust and scloud11wave, and combined with the
+        derivatives of the spectrum with respect to them from CIRSrad (self.dSPEC_KEXT, self.dSPEC_KSCA,
+        self.dSPEC_PHASE)
+
+        Each element of self.optical_gradients is a dictionary with:
+            idust :: Aerosol population (index in Scatter)
+            ix, nx :: First state vector element of the model and number of elements
+            dKEXT, dKSCA(NWAVE_SCATTER,nx) :: Derivatives of Scatter.KEXT[:,idust] and Scatter.KSCA[:,idust]
+            and, depending on Scatter.IMIE, dF, dG1, dG2(NWAVE_SCATTER,nx) (IMIE=0), dPHASE(NWAVE_SCATTER,NTHETA,nx)
+            (IMIE=1) or dWLPOL(NWAVE_SCATTER,NLPOL,nx) (IMIE=2)
+
+        The derivatives of the spectrum with respect to the phase functions are combined with the derivatives of the
+        phase matrices of the multiple scattering calculation (including the Hansen normalisation), which are
+        calculated by central differences of phase_matrices.
+
+        Outputs
+        ________
+
+        dSPEC(NWAVE,NPATH,NX) :: Gradients of the spectrum
+        """
+        from archnemesis.Mie_Scattering_Derivatives import linear_interpolation_matrix
+        from archnemesis.Multiple_Scattering_Adjoint import phase_matrices
+
+        NWAVE = self.SpectroscopyX.NWAVE
+        NPATH = self.PathX.NPATH
+        dSPEC = np.zeros((NWAVE, NPATH, self.Variables.NX))
+        if not self.optical_gradients or self.dSPEC_KEXT is None:
+            return dSPEC
+
+        WAVE = self.SpectroscopyX.WAVE
+        Scatter = self.ScatterX
+        pops = self.extra_rows['pops']
+
+        #Relative step of the central differences of the phase matrices (phase_matrices is smooth in the phase
+        #functions: in the CIRS scattering test case the derivatives change by less than 2e-8 between steps of 1e-7
+        #and 1e-5)
+        PHASE_STEP = 1e-6
+
+        #Interpolation of the cross sections from Scatter.WAVE as in calc_tau_dust: natural cubic spline (linear for
+        #2 points), replaced by linear interpolation where the spline gives a negative cross section or a scattering
+        #cross section larger than the extinction
+        BL = linear_interpolation_matrix(WAVE, Scatter.WAVE)
+        if Scatter.NWAVE > 2:
+            isort = np.argsort(Scatter.WAVE)
+            spline = sp.interpolate.CubicSpline(np.asarray(Scatter.WAVE)[isort], np.eye(Scatter.NWAVE), bc_type='natural')
+            BS = np.zeros((NWAVE, Scatter.NWAVE))
+            BS[:, isort] = spline(WAVE)
+        else:
+            BS = BL
+
+        #Phase function: double Henyey-Greenstein parameters interpolated linearly (scloud11wave_inputs).
+        #Derivatives of the phase matrices with respect to F, G1 and G2 at each wavelength by central differences of
+        #the phase matrix calculation of the multiple scattering core (Hansen normalisation), all populations and
+        #parameters in one call (perturbed copies of the phase functions as separate populations)
+        dPHASE_MATRICES = {}
+        HG = Scatter.IMIE == AerosolPhaseFunctionCalculationModeEnum.HENYEY_GREENSTEIN
+        if self.dSPEC_PHASE is not None:
+            inputs = self.scloud11wave_inputs(WAVE, Scatter, self.SurfaceX, self.LayerX, self.MeasurementX, self.PathX,
+                                              np.zeros(NWAVE))
+        if self.dSPEC_PHASE is not None and HG:
+            h = PHASE_STEP
+            idusts = sorted({rec['idust'] for rec in self.optical_gradients})
+            pa = np.repeat(inputs['phasarr'][idusts], 6, axis=0)      #(6*NPOP,NWAVE,2,NPHAS)
+            for k in range(len(idusts)):
+                for iparam in range(3):
+                    pa[6*k + 2*iparam, :, 0, iparam] += h
+                    pa[6*k + 2*iparam + 1, :, 0, iparam] -= h
+            P = phase_matrices(np.ascontiguousarray(pa), Scatter.MU, Scatter.WTMU, Scatter.NPHI, Scatter.NF, int(Scatter.IMIE))
+            for k, idust in enumerate(idusts):
+                dPHASE_MATRICES[idust] = [(P[:, 6*k + 2*iparam] - P[:, 6*k + 2*iparam + 1]) / (2.0 * h) for iparam in range(3)]
+            del P
+
+        for rec in self.optical_gradients:
+            idust = rec['idust']
+            ipop = pops.index(idust)
+            ix = slice(rec['ix'], rec['ix'] + rec['nx'])
+            kext = BS @ Scatter.KEXT[:, idust]
+            ksca = BS @ Scatter.KSCA[:, idust]
+            linear_kext = ((kext < 0) & (ksca > 0)) | (kext < ksca)
+            linear_ksca = ((ksca < 0) & (kext > 0)) | (kext < ksca)
+            BKEXT = np.where(linear_kext[:, None], BL, BS)
+            BKSCA = np.where(linear_ksca[:, None], BL, BS)
+            dKEXT = BKEXT @ rec['dKEXT']                               #(NWAVE,NX of the model)
+            dKSCA = BKSCA @ rec['dKSCA']
+            for ipath in range(NPATH):
+                dSPEC[:, ipath, ix] += self.dSPEC_KEXT[:, ipop, ipath][:, None] * dKEXT
+                dSPEC[:, ipath, ix] += self.dSPEC_KSCA[:, ipop, ipath][:, None] * dKSCA
+
+            if self.dSPEC_PHASE is None:
+                continue
+            if not HG:
+                #Tabulated phase functions (IMIE=1) or Legendre expansions (IMIE=2): the phase functions passed to the
+                #multiple scattering core (calc_phase) are linear in PHASE or WLPOL, so their derivative along each
+                #state vector element is calc_phase of the derivatives. Phase matrices differentiated by central
+                #differences along these directions (one pair of perturbed copies per element)
+                name = 'PHASE' if Scatter.IMIE == AerosolPhaseFunctionCalculationModeEnum.MIE_THEORY else 'WLPOL'
+                D = np.asarray(rec['d' + name], dtype=float)               #(NWAVE of Scatter,NTHETA or NLPOL,NX)
+                nx = D.shape[2]
+                Sd = copy.copy(Scatter)
+                Sd.NDUST = nx
+                setattr(Sd, name, D)
+                dpa = np.transpose(Sd.calc_phase(Scatter.THETA, WAVE), (2, 0, 1))[:, :, ::-1]   #(NX,NWAVE,NTHETA) as phasarr
+                base = inputs['phasarr'][idust]
+                dmax = np.abs(dpa).max(axis=(1, 2))
+                hk = PHASE_STEP * np.abs(base[:, 0]).max() / np.where(dmax > 0, dmax, 1.0)
+                pa = np.repeat(base[None], 2 * nx, axis=0)
+                for k in range(nx):
+                    pa[2*k, :, 0] += hk[k] * dpa[k]
+                    pa[2*k + 1, :, 0] -= hk[k] * dpa[k]
+                P = phase_matrices(np.ascontiguousarray(pa), Scatter.MU, Scatter.WTMU, Scatter.NPHI, Scatter.NF, int(Scatter.IMIE))
+                for k in range(nx):
+                    if dmax[k] == 0:
+                        continue
+                    dP = (P[:, 2*k] - P[:, 2*k + 1]) / (2.0 * hk[k])
+                    for ipath in range(NPATH):
+                        dSPEC[:, ipath, rec['ix'] + k] += np.einsum('wfsab,wfsab->w', self.dSPEC_PHASE[ipath, :, idust], dP)
+                del P
+                continue
+            for iparam, name in enumerate(('F', 'G1', 'G2')):
+                dP = dPHASE_MATRICES[idust][iparam]                     #(NWAVE,NF+1,2,NMU,NMU)
+                dparam = BL @ rec['d' + name]                           #(NWAVE,NX of the model)
+                for ipath in range(NPATH):
+                    dI = np.einsum('wfsab,wfsab->w', self.dSPEC_PHASE[ipath, :, idust], dP)
+                    dSPEC[:, ipath, ix] += dI[:, None] * dparam
+        return dSPEC
+
+    ###############################################################################################
+
+    def hydrostatic_height_derivatives(self, Atmosphere):
+        """
+        Rate of change of the heights of the profile with the temperature and molecular weight at each level, if the
+        heights are recalculated with the hydrostatic equation (subprofretg with adjust_hydrostat and no retrieval
+        of the pressure); used for the gradients of the layer properties
+
+        Outputs
+        ________
+
+        dict(DHDT=..., DHDM=...) or an empty dict if the heights do not depend on the temperature
+        """
+        if (not self.adjust_hydrostat) or (self.Variables.JPRE != -1):
+            return {}
+        if Atmosphere.NLOCATIONS != 1:
+            self.warn_once('hydrostatic_locations',
+                           'hydrostatic_height_derivatives :: the rate of change of the layer properties with the '
+                           'hydrostatic heights is not implemented for NLOCATIONS > 1; the gradients will not include it')
+            return {}
+        DHDT, DHDM = Atmosphere.calc_hydrostatH_derivatives()
+        if Atmosphere.AMFORM == AtmosphericProfileFormatEnum.MOLECULAR_WEIGHT_DEFINED:
+            DHDM = None
+        return dict(DHDT=DHDT, DHDM=DHDM)
+
+    ###############################################################################################
+
+    def map2pro_layers(self, dSPEC, xmap):
+        """
+            FUNCTION NAME : map2pro_layers()
+
+            DESCRIPTION : Maps the rate of change of the spectrum with the properties of each layer (output of CIRSrad)
+                          onto the rate of change with the atmospheric profiles (map2pro), with all the layer
+                          derivatives calculated by calc_layeringg (self.LayerX) and the extra derivatives of the
+                          last call to CIRSrad (self.dSPEC_DELH, self.dSPEC_PRESS). Only the profiles with non-zero
+                          functional derivatives in xmap are mapped.
+
+            INPUTS :
+
+                dSPEC(NWAVE,NVMR+2+NDUST,NLAYIN,NPATH) :: Rate of change of the spectrum with the layer properties
+                xmap(NX,NVMR+2+NDUST,NP) :: Functional derivatives of the profiles with the state vector (subprofretg)
+
+            OUTPUTS :
+
+                dSPECOUT(NWAVE,NVMR+2+NDUST,NP,NPATH) :: Rate of change of the spectrum with the profiles
+
+            CALLING SEQUENCE:
+
+                dSPECOUT = ForwardModel.map2pro_layers(dSPEC, xmap)
+
+            MODIFICATION HISTORY : Joe Penn (26/11/2026)
+        """
+        atm = self.AtmosphereX
+        Layer = self.LayerX
+        NPAR = atm.NVMR+2+atm.NDUST
+
+        #Profiles that need to be mapped
+        incpar = [i for i in range(NPAR) if np.mean(xmap[:,i,:])!=0.0]
+        if len(incpar)==0:
+            return np.zeros((self.SpectroscopyX.NWAVE,NPAR,atm.NP,self.PathX.NPATH))
+
+        return map2pro(dSPEC,self.SpectroscopyX.NWAVE,atm.NVMR,atm.NDUST,atm.NP,self.PathX.NPATH,self.PathX.NLAYIN,
+                       self.PathX.LAYINC,Layer.DTE,Layer.DAM,Layer.DCO,INCPAR=incpar,
+                       DAM_T=Layer.DAM_T,DCO_T=Layer.DCO_T,DCO_M=Layer.DCO_M,DMDQ=atm.calc_dmolwt_dvmr(),DAM_M=Layer.DAM_M,
+                       DTE_M=Layer.DTE_M,DSPEC_DELH=self.dSPEC_DELH,DLNDELH_T=Layer.DLNDELH_T,DLNDELH_M=Layer.DLNDELH_M,
+                       DSPEC_PRESS=self.dSPEC_PRESS,DLNP_T=Layer.DLNP_T,DLNP_M=Layer.DLNP_M)
+
+    ###############################################################################################
+
     def renormalise_dust_xmap(self, xmap):
         """
         Correct the functional derivatives of the aerosol profiles (xmap) for the renormalisation
@@ -5058,7 +5448,15 @@ class ForwardModel_0:
 
         for i in range(Scatter.NDUST):
             if i in self.AtmosphereX.DUST_RENORMALISATION.keys():
-                Layer.CONT[:, i] = Layer.CONT[:, i] / Layer.CONT[:, i].sum() * 1e4 * self.AtmosphereX.DUST_RENORMALISATION[i]
+                S = Layer.CONT[:, i].sum()
+                c = 1e4 * self.AtmosphereX.DUST_RENORMALISATION[i]
+                #Layer.CONT is renormalised in place, so the rates of change of the layer amounts with the temperature
+                #and molecular weight profiles are renormalised with it. Both leave renormalised values unchanged, so
+                #calling this function again on the same Layer does not change them
+                for D in (Layer.DCO_T, Layer.DCO_M):
+                    if D is not None:
+                        D[:, :, i] = c / S * (D[:, :, i] - np.outer(Layer.CONT[:, i], D[:, :, i].sum(axis=0)) / S)
+                Layer.CONT[:, i] = Layer.CONT[:, i] / S * c
 
             if Scatter.NWAVE > 2:
                 #Natural cubic spline, as cspline/csplint in cirsrad_wave.f
@@ -5122,7 +5520,9 @@ class ForwardModel_0:
         ________
 
         TAURAY(NWAVE,NLAY) :: Rayleigh scattering opacity in each layer
-        dTAURAY(NWAVE,NLAY) :: Rate of change of Rayleigh scattering opacity in each layer
+        dTAURAY(NWAVE,NLAY,NVMR) :: Rate of change of the Rayleigh scattering opacity in each layer with the amount of
+                                    each gas (the same for all gases unless the cross section depends on the composition,
+                                    IRAY=4)
         """
         
        #Initialising variables
@@ -5139,15 +5539,18 @@ class ForwardModel_0:
         if Layer is None:
             Layer = self.LayerX
         
+        NVMR = len(ID)
         if IRAY==RayleighScatteringModeEnum.NOT_INCLUDED:  #No Rayleigh scattering
             TAURAY = np.zeros((len(WAVEC),Layer.NLAY))
-            dTAURAY = np.zeros((len(WAVEC),Layer.NLAY))
+            dTAURAY = np.zeros((len(WAVEC),Layer.NLAY,NVMR))
         elif IRAY==RayleighScatteringModeEnum.GAS_GIANT_ATM: #Gas giant atmosphere
             TAURAY,dTAURAY = calc_tau_rayleighj(ISPACE,WAVEC,Layer.TOTAM) #(NWAVE,NLAY)
+            dTAURAY = np.repeat(dTAURAY[:,:,None],NVMR,axis=2)
         elif IRAY==RayleighScatteringModeEnum.C02_DOMINATED_ATM:
             TAURAY,dTAURAY = calc_tau_rayleighv2(ISPACE,WAVEC,Layer.TOTAM) #(NWAVE,NLAY)
+            dTAURAY = np.repeat(dTAURAY[:,:,None],NVMR,axis=2)
         elif IRAY==RayleighScatteringModeEnum.JOVIAN_AIR: #Jovian air
-            TAURAY,dTAURAY = calc_tau_rayleighls(ISPACE,WAVEC,ID,ISO,(Layer.PP.T/Layer.PRESS).T,Layer.TOTAM)
+            TAURAY,dTAURAY = calc_tau_rayleighls_gas(ISPACE,WAVEC,ID,ISO,(Layer.PP.T/Layer.PRESS).T,Layer.TOTAM)
         else:
             raise ValueError('error in CIRSrad :: IRAY = '+str(IRAY)+' type has not been implemented yet')
             
@@ -5281,15 +5684,70 @@ class ForwardModel_0:
         
         from archnemesis.Multiple_Scattering_Core import scloud11wave_core
 
+        inputs = self.scloud11wave_inputs(WAVE, Scatter, Surface, Layer, Measurement, Path, SOLAR)
+        NWAVE, NG = Layer.TAUTOT.shape[0], Layer.TAUTOT.shape[1]
+        NCONT = Scatter.NDUST
+
+        # Calculate the fraction of each aerosol scattering
+        FRAC = np.zeros((NWAVE, Layer.NLAY, NCONT))
+        iiscat = np.where(Layer.TAUSCAT > 0.0)
+        if iiscat[0].size > 0:
+            FRAC[iiscat[0], iiscat[1], 0:Scatter.NDUST] = (
+                Layer.TAUCLSCAT[iiscat[0], iiscat[1], :].T /
+                Layer.TAUSCAT[iiscat[0], iiscat[1]]
+            ).T
+        FRAC = np.transpose(FRAC, (0, 2, 1))  #(NWAVE,NCONT,NLAY)
+        _lgr.debug(f'{FRAC=}')
+
+        # Single scattering albedo
+        OMEGA = np.zeros((NWAVE, NG, Layer.NLAY))
+        iin = np.where(Layer.TAUTOT > 0.0)
+        if iin[0].size > 0:
+            OMEGA[iin[0], iin[1], iin[2]] = (
+                (Layer.TAURAY[iin[0], iin[2]] + Layer.TAUSCAT[iin[0], iin[2]]) /
+                Layer.TAUTOT[iin[0], iin[1], iin[2]]
+            )
+        _lgr.debug(f'{OMEGA=}')
+
+        # Core function call
+        SPEC = scloud11wave_core(
+            **inputs,
+            omegas_s=OMEGA[:,:,:],
+            lfrac=FRAC,
+            idouble=Scatter.IDOUBLE,
+            nthreads=self.scattering_threads,
+        )
+
+        SPEC = np.transpose(SPEC, (2, 1, 0))
+        return SPEC
+
+    ###############################################################################################
+
+    def scloud11wave_inputs(self, WAVE, Scatter, Surface, Layer, Measurement, Path, SOLAR):
+        """
+        Inputs of the multiple scattering calculation (scloud11wave_core and scloud11wave_adjoint) that do not depend
+        on how the scattering in each layer is described: phase functions, boundary conditions, geometry, Planck
+        function and optical depths of each layer.
+
+        Inputs
+        ________
+
+        As scloud11wave
+
+        Outputs
+        ________
+
+        inputs :: Dictionary with the arguments phasarr, radg, sol_angs, emiss_angs, solar, aphis, lowbc,
+                  brdf_matrix, mu1, wt1, nf, vwaves, bnu, taus, tauray, nphi, iray, imie
+        """
+
         NWAVE = Layer.TAUTOT.shape[0]
         if NWAVE!=len(WAVE):
             _lgr.info(NWAVE,len(WAVE))
             raise ValueError('error in scloud11wave :: number of calculation wavelengths is not correct')
-        NG = Layer.TAUTOT.shape[1]
-        SPEC = np.zeros((NWAVE, NG, Path.NPATH))
 
         # Scatter parameters
-        MU = Scatter.MU  
+        MU = Scatter.MU
         WTMU = Scatter.WTMU
         NF = Scatter.NF
         NPHI = Scatter.NPHI
@@ -5324,7 +5782,7 @@ class ForwardModel_0:
             BRDF_matrix = self.calc_brdf_matrix(WAVEC=WAVE, Surface=Surface, Scatter=Scatter)  #(NWAVE,NMU,NMU,NF+1)
         else:
             BRDF_matrix = np.zeros((NWAVE, Scatter.NMU, Scatter.NMU, Scatter.NF+1))
-        
+
         _lgr.debug(f'{RADGROUND=} {ALBEDO=} {EMISSIVITY=} {LOWBC=}')
 
         # Layers
@@ -5335,27 +5793,6 @@ class ForwardModel_0:
         TAURAY = Layer.TAURAY
         _lgr.debug(f'{BB=} {TAU=} {TAURAY=}')
 
-        # Calculate the fraction of each aerosol scattering
-        FRAC = np.zeros((NWAVE, Layer.NLAY, NCONT))
-        iiscat = np.where(Layer.TAUSCAT > 0.0)
-        if iiscat[0].size > 0:
-            FRAC[iiscat[0], iiscat[1], 0:Scatter.NDUST] = (
-                Layer.TAUCLSCAT[iiscat[0], iiscat[1], :].T /
-                Layer.TAUSCAT[iiscat[0], iiscat[1]]
-            ).T
-        FRAC = np.transpose(FRAC, (0, 2, 1))  #(NWAVE,NCONT,NLAY)
-        _lgr.debug(f'{FRAC=}')
-
-        # Single scattering albedo
-        OMEGA = np.zeros((NWAVE, NG, Layer.NLAY))
-        iin = np.where(Layer.TAUTOT > 0.0)
-        if iin[0].size > 0:
-            OMEGA[iin[0], iin[1], iin[2]] = (
-                (Layer.TAURAY[iin[0], iin[2]] + Layer.TAUSCAT[iin[0], iin[2]]) /
-                Layer.TAUTOT[iin[0], iin[1], iin[2]]
-            )
-        _lgr.debug(f'{OMEGA=}')
-        
         # Phase function
         PHASE_ARRAY = np.zeros((Scatter.NDUST, NWAVE, 2, NTHETA))
         if Scatter.IMIE == AerosolPhaseFunctionCalculationModeEnum.HENYEY_GREENSTEIN:
@@ -5365,12 +5802,11 @@ class ForwardModel_0:
                 PHASE_ARRAY[i, :, 0, -3] = np.interp(VWAVES,Scatter.WAVE,Scatter.G2.T[i])
         else:
             PHASE_ARRAY[:, :, 0, :] = np.transpose(Scatter.calc_phase(Scatter.THETA, WAVE), (2, 0, 1))
-            
+
         PHASE_ARRAY[:, :, 1, :] = np.cos(Scatter.THETA * np.pi / 180)
         _lgr.debug(f'{PHASE_ARRAY=}')
-        
-        # Core function call
-        SPEC = scloud11wave_core(
+
+        return dict(
             phasarr=PHASE_ARRAY[:, :, :, ::-1],
             radg=RADGROUND,
             sol_angs=SOL_ANGS,
@@ -5386,15 +5822,108 @@ class ForwardModel_0:
             bnu=BB[:,:],
             taus=TAU[:,:,:],
             tauray=TAURAY[:,:],
-            omegas_s=OMEGA[:,:,:],
             nphi=NPHI,
             iray=IRAY,
             imie=IMIE,
-            lfrac=FRAC
         )
 
-        SPEC = np.transpose(SPEC, (2, 1, 0))
-        return SPEC
+    ###############################################################################################
+
+    def scloud11waveg(self, WAVE, Scatter, Surface, Layer, Measurement, Path, SOLAR, dTAUTOT_LAYINC):
+        """
+        Radiance with the multiple scattering calculation (as scloud11wave) and its gradients with respect to the
+        amounts of the gases and aerosols and the temperature of each layer, and the surface temperature.
+
+        The derivatives of the radiance with respect to the optical depths, scattering optical depths, Planck
+        function and ground radiance of each layer are calculated in reverse mode (scloud11wave_adjoint in
+        Multiple_Scattering_Adjoint), and then combined with the derivatives of these properties with respect to the
+        layer amounts and temperatures (dTAUTOT_LAYINC, dTAURAY, dTAUCLSCAT and the Planck function).
+
+        Inputs
+        ________
+
+        As scloud11wave, and
+        dTAUTOT_LAYINC(NWAVE,NG,NPAR,NLAYIN,NPATH) :: Derivatives of the line-of-sight opacities: NVMR+2+NDUST rows
+            for the layer properties and the extra rows of append_gradient_rows (self.extra_rows)
+
+        Outputs
+        ________
+
+        SPEC(NWAVE,NG,NPATH) :: Modelled radiance
+        dSPEC(NWAVE,NG,NPAR,NLAYIN,NPATH) :: Gradients with respect to the properties of each layer in each path (the
+            rows for the aerosol scattering cross sections, self.extra_rows['ksca'], are filled here)
+        dTSURF(NWAVE,NG,NPATH) :: Gradients with respect to the surface temperature
+        self.dSPEC_PHASE(NPATH,NWAVE,NCONT,NF+1,2,NMU,NMU) :: Gradients with respect to the phase matrices of each
+            aerosol population (summed over g-ordinates), if any population has optical property derivatives
+        """
+
+        from archnemesis.Multiple_Scattering_Adjoint import scloud11wave_adjoint
+
+        inputs = self.scloud11wave_inputs(WAVE, Scatter, Surface, Layer, Measurement, Path, SOLAR)
+        NWAVE, NG = Layer.TAUTOT.shape[0], Layer.TAUTOT.shape[1]
+        NVMR = self.AtmosphereX.NVMR
+        NCONT = Scatter.NDUST
+
+        adj = scloud11wave_adjoint(
+            **inputs,
+            tauclscat=Layer.TAUCLSCAT,
+            delg=self.SpectroscopyX.DELG,
+            idouble=Scatter.IDOUBLE,
+            nthreads=self.scattering_threads,
+        )
+        SPEC = np.transpose(adj.rad, (2, 1, 0))  #(NWAVE,NG,NPATH)
+
+        #Derivatives of the Planck function and of the ground radiance with respect to temperature
+        dBBdT = np.zeros((NWAVE, Layer.NLAY))
+        for ilay in range(Layer.NLAY):
+            _, dBBdT[:, ilay] = planckg(Measurement.ISPACE, WAVE, Layer.TEMP[ilay])
+        no_surface = Surface.GASGIANT or (Surface.TSURF <= 0.0)
+        if not no_surface:
+            EMISSIVITY = sp.interpolate.interp1d(Surface.VEM, Surface.EMISSIVITY)(WAVE)
+            _, dBSURFdT = planckg(Measurement.ISPACE, WAVE, Surface.TSURF)
+
+        dSPEC = np.zeros((NWAVE, NG, dTAUTOT_LAYINC.shape[2], Path.NLAYIN.max(), Path.NPATH))
+        dTSURF = np.zeros((NWAVE, NG, Path.NPATH))
+        for ipath in range(Path.NPATH):
+            NLAYIN = Path.NLAYIN[ipath]
+            lay = Path.LAYINC[:NLAYIN, ipath]
+            scale = Path.SCALE[:NLAYIN, ipath]
+
+            dI_tau = np.transpose(adj.dtau[ipath], (1, 0, 2))[:, :, lay]            #(NWAVE,NG,NLAYIN)
+            dI_ray = np.transpose(adj.dray[ipath], (1, 0, 2))[:, :, lay]
+            dI_cl = np.transpose(adj.dcl[ipath], (1, 0, 2, 3))[:, :, lay, :]        #(NWAVE,NG,NLAYIN,NCONT)
+            dI_bb = np.transpose(adj.dbb[ipath], (1, 0, 2))[:, :, lay]
+            dI_rg = np.transpose(adj.drg[ipath], (1, 0, 2)).sum(axis=2)             #(NWAVE,NG)
+
+            #Total optical depth (dTAUTOT_LAYINC is along the line of sight, the scattering calculation uses the vertical optical depths)
+            d = dI_tau[:, :, None, :] * dTAUTOT_LAYINC[:, :, :, :NLAYIN, ipath] / scale
+            #Rayleigh scattering optical depth (amounts of all gases)
+            if self.dTAURAY is not None:
+                d[:, :, :NVMR, :] += dI_ray[:, :, None, :] * np.transpose(self.dTAURAY[:, lay, :], (0, 2, 1))[:, None, :, :]
+            #Aerosol scattering optical depths
+            for icont in range(NCONT):
+                d[:, :, NVMR+1+icont, :] += dI_cl[:, :, :, icont] * self.dTAUCLSCAT[:, lay, icont][:, None, :]
+            #Scattering cross sections of the populations with optical property derivatives
+            extra = self.extra_rows
+            if extra is not None:
+                for irow, icont in zip(extra['ksca'], extra['pops']):
+                    d[:, :, irow, :] += dI_cl[:, :, :, icont] * (Layer.CONT[lay, icont] * SQ_CM_TO_SQ_METER)[None, None, :]
+            #Planck function
+            d[:, :, NVMR, :] += dI_bb * dBBdT[:, lay][:, None, :]
+            #Lower boundary
+            if no_surface:
+                il0 = np.where(lay == 0)[0]
+                if il0.size > 0:
+                    d[:, :, NVMR, il0[0]] += dI_rg * dBBdT[:, 0][:, None]
+            else:
+                dTSURF[:, :, ipath] = dI_rg * (dBSURFdT * EMISSIVITY)[:, None]
+            dSPEC[:, :, :, :NLAYIN, ipath] = d
+
+        #Derivatives with respect to the phase matrices of the aerosol populations (summed over g)
+        if self.extra_rows is not None and len(self.extra_rows['pops']) > 0:
+            self.dSPEC_PHASE = adj.dph          #(NPATH,NWAVE,NCONT,NF+1,2,NMU,NMU)
+
+        return SPEC, dSPEC, dTSURF
 
 
 
@@ -5551,7 +6080,7 @@ class ForwardModel_0:
 
 ###############################################################################################
 #@jit(nopython=True)
-def map2pro(dSPECIN,NWAVE,NVMR,NDUST,NPRO,NPATH,NLAYIN,LAYINC,DTE,DAM,DCO,INCPAR=[-1]):
+def map2pro(dSPECIN,NWAVE,NVMR,NDUST,NPRO,NPATH,NLAYIN,LAYINC,DTE,DAM,DCO,INCPAR=[-1],DAM_T=None,DCO_T=None,DCO_M=None,DMDQ=None,DAM_M=None,DTE_M=None,DSPEC_DELH=None,DLNDELH_T=None,DLNDELH_M=None,DSPEC_PRESS=None,DLNP_T=None,DLNP_M=None):
     
     """
         FUNCTION NAME : map2pro()
@@ -5574,7 +6103,19 @@ def map2pro(dSPECIN,NWAVE,NVMR,NDUST,NPRO,NPATH,NLAYIN,LAYINC,DTE,DAM,DCO,INCPAR
             DAM(NLAY,NPRO) :: Matrix relating the gas amounts in each layer to the gas VMR in the profiles
             DCO(NLAY,NPRO) :: Matrix relating the dust amounts in each layer to the dust abundance in the profiles
         
-        OPTIONAL INPUTS: none
+        OPTIONAL INPUTS:
+
+            DAM_T(NLAY,NPRO,NVMR) :: Rate of change of the gas amounts in each layer with the temperature in the profiles
+            DCO_T(NLAY,NPRO,NDUST) :: Rate of change of the dust amounts in each layer with the temperature in the profiles
+            DCO_M(NLAY,NPRO,NDUST) :: Rate of change of the dust amounts in each layer with the molecular weight in the profiles
+            DMDQ(NPRO,NVMR) :: Rate of change of the molecular weight with the gas vmrs in the profiles (None if the
+                               molecular weight does not depend on them)
+            DAM_M(NLAY,NPRO,NVMR), DTE_M(NLAY,NPRO) :: Rate of change of the gas amounts and temperature in each layer with
+                               the molecular weight in the profiles (through the hydrostatic heights)
+            DSPEC_DELH(NWAVE,NLAYIN,NPATH) :: Rate of change of the spectrum with ln(DELH) of each layer
+            DLNDELH_T(NLAY,NPRO), DLNDELH_M(NLAY,NPRO) :: Rate of change of ln(DELH) with the temperature and molecular weight in the profiles
+            DSPEC_PRESS(NWAVE,NLAYIN,NPATH) :: Rate of change of the spectrum with ln(PRESS) of each layer
+            DLNP_T(NLAY,NPRO), DLNP_M(NLAY,NPRO) :: Rate of change of ln(PRESS) with the temperature and molecular weight in the profiles
         
         OUTPUTS :
         
@@ -5601,13 +6142,48 @@ def map2pro(dSPECIN,NWAVE,NVMR,NDUST,NPRO,NPATH,NLAYIN,LAYINC,DTE,DAM,DCO,INCPAR
         NPARAM = NVMR+2+NDUST
         INCPAR = range(NPARAM)
 
+    def contract(dS, D):
+        """sum over the parameters k and layers l of dS[w,k,l] D[l,p,k], as one matrix product"""
+        NK = dS.shape[1]
+        return dS.reshape(NWAVE, -1) @ np.transpose(D, (2, 0, 1)).reshape(NK*D.shape[0], NPRO)
+
     for ipath in range(NPATH):
+        lay = LAYINC[:,ipath]
+
+        #Terms shared by several rows: the layer properties change with temperature (gas and dust amounts at fixed
+        #heights, and everything through the hydrostatic heights) and with the molecular weight (dust amounts in
+        #particles per gram of atm, and the hydrostatic heights), which depends on the vmrs
+        dTEXTRA = np.zeros((NWAVE,NPRO))
+        if DAM_T is not None:
+            dTEXTRA += contract(dSPECIN[:,0:NVMR,:,ipath], DAM_T[lay,:,:])
+        if DCO_T is not None and NDUST > 0:
+            dTEXTRA += contract(dSPECIN[:,NVMR+1:NVMR+1+NDUST,:,ipath], DCO_T[lay,:,:])
+        if DSPEC_DELH is not None and DLNDELH_T is not None:
+            dTEXTRA += DSPEC_DELH[:,:,ipath] @ DLNDELH_T[lay,:]
+        if DSPEC_PRESS is not None and DLNP_T is not None:
+            dTEXTRA += DSPEC_PRESS[:,:,ipath] @ DLNP_T[lay,:]
+        dMOL = None
+        if DMDQ is not None:
+            dMOL = np.zeros((NWAVE,NPRO))
+            if DCO_M is not None and NDUST > 0:
+                dMOL += contract(dSPECIN[:,NVMR+1:NVMR+1+NDUST,:,ipath], DCO_M[lay,:,:])
+            if DAM_M is not None:
+                dMOL += contract(dSPECIN[:,0:NVMR,:,ipath], DAM_M[lay,:,:])
+            if DTE_M is not None:
+                dMOL += dSPECIN[:,NVMR,:,ipath] @ DTE_M[lay,:]
+            if DSPEC_DELH is not None and DLNDELH_M is not None:
+                dMOL += DSPEC_DELH[:,:,ipath] @ DLNDELH_M[lay,:]
+            if DSPEC_PRESS is not None and DLNP_M is not None:
+                dMOL += DSPEC_PRESS[:,:,ipath] @ DLNP_M[lay,:]
+
         for iparam in range(NPARAM):
 
             if INCPAR[iparam]<=NVMR-1: #Gas gradients
                 dSPECOUT1 = np.tensordot(dSPECIN[:,INCPAR[iparam],:,ipath], DAMx[:,ipath,:], axes=(1,0))
+                if dMOL is not None:
+                    dSPECOUT1 = dSPECOUT1 + dMOL * DMDQ[None,:,INCPAR[iparam]]
             elif INCPAR[iparam]<=NVMR: #Temperature gradients
-                dSPECOUT1 = np.tensordot(dSPECIN[:,INCPAR[iparam],:,ipath], DTEx[:,ipath,:], axes=(1,0))
+                dSPECOUT1 = np.tensordot(dSPECIN[:,INCPAR[iparam],:,ipath], DTEx[:,ipath,:], axes=(1,0)) + dTEXTRA
             elif( (INCPAR[iparam]>NVMR) & (INCPAR[iparam]<=NVMR+NDUST) ): #Dust gradient
                 dSPECOUT1 = np.tensordot(dSPECIN[:,INCPAR[iparam],:,ipath], DCOx[:,ipath,:], axes=(1,0))
             elif INCPAR[iparam]==NVMR+NDUST+1: #ParaH gradient
@@ -6062,9 +6638,99 @@ def calc_tau_rayleighls(ISPACE,WAVEC,ID,ISO,VMR,TOTAM):
     tau_ray = np.zeros((NWAVE,NLAY))
     dtau_ray = np.zeros((NWAVE,NLAY))
 
-    tau_ray[:,:] = k_rayleighls[:,:] * TOTAM  #(NWAVE,NLAY) 
+    tau_ray[:,:] = k_rayleighls[:,:] * TOTAM  #(NWAVE,NLAY)
     dtau_ray[:,:] = k_rayleighls[:,:]               #dTAURAY/dTOTAM (m2)
-                
+
+    return tau_ray, dtau_ray
+
+
+def calc_tau_rayleighls_gas(ISPACE,WAVEC,ID,ISO,VMR,TOTAM):
+    """
+    Rayleigh scattering opacity for a Jovian atmosphere (as calc_tau_rayleighls) and its rate of change with the
+    amount of each gas, taking the total amount TOTAM as the sum of the gas amounts (VMR_g = AMOUNT_g/TOTAM)
+
+        d TAURAY / d AMOUNT_g = k + dk/dVMR_g - sum_m VMR_m dk/dVMR_m
+
+    where k is the average cross section, which depends on the vmrs of H2, He, CH4 and NH3
+
+    Outputs
+    ________
+
+    TAURAY(NWAVE,NLAY) :: Rayleigh scattering opacity in each layer
+    dTAURAY(NWAVE,NLAY,NGAS) :: Rate of change of the Rayleigh scattering opacity with the amount of each gas (m2)
+    """
+
+    tau_ray, k = calc_tau_rayleighls(ISPACE,WAVEC,ID,ISO,VMR,TOTAM)   #k = dTAURAY/dTOTAM, the average cross section
+
+    NLAY, NVMR = VMR.shape
+    NWAVE = len(WAVEC)
+    ih2 = ihe = ich4 = inh3 = -1
+    for j in range(NVMR):
+        if ISO[j] in (0, 1):
+            if ID[j] == 39:
+                ih2 = j
+            elif ID[j] == 40:
+                ihe = j
+            elif ID[j] == 6:
+                ich4 = j
+            elif ID[j] == 11:
+                inh3 = j
+
+    #Fractions of the four gases as in calc_tau_rayleighls: comp = (H2, He, CH4, NH3), with
+    #comp_H2 = c0, comp_He = rhe c0, comp_CH4 = rch4 c0, c0 = (1-fnh3)/(1+rhe+rch4), rhe = fhe/fh2, rch4 = fch4/fh2
+    f = np.zeros((NLAY, 4))
+    for jj, ig in enumerate((ih2, ihe, ich4, inh3)):
+        if ig >= 0:
+            f[:, jj] = VMR[:, ig]
+    dcomp = np.zeros((NLAY, 4, NVMR))      #rate of change of comp with the vmr of each gas
+    ok = f[:, 0] > 0.0
+    fh2 = np.where(ok, f[:, 0], 1.0)
+    rhe = np.where(ok, f[:, 1]/fh2, 0.0)
+    rch4 = np.where(ok, f[:, 2]/fh2, 0.0)
+    den = 1.0 + rhe + rch4
+    c0 = np.where(ok, (1.0 - f[:, 3])/den, 0.0)
+    mult = (np.ones(NLAY), rhe, rch4)      #comp_j = mult_j c0 for j = H2, He, CH4
+    #derivatives of (rhe, rch4) with respect to the vmrs of H2, He and CH4
+    dr = {ih2: (-rhe/fh2, -rch4/fh2), ihe: (1.0/fh2, np.zeros(NLAY)), ich4: (np.zeros(NLAY), 1.0/fh2)}
+    for g, (drhe, drch4) in dr.items():
+        if g < 0:
+            continue
+        dc0 = -c0/den*(drhe + drch4)
+        dmult = (np.zeros(NLAY), drhe, drch4)
+        for j in range(3):
+            dcomp[:, j, g] += np.where(ok, dmult[j]*c0 + mult[j]*dc0, 0.0)
+    if inh3 >= 0:
+        for j in range(3):
+            dcomp[:, j, inh3] += np.where(ok, -mult[j]/den, 0.0)
+        dcomp[:, 3, inh3] += 1.0
+
+    #Scattering cross section of each of the four gases (as in calc_tau_rayleighls)
+    if ISPACE==WaveUnitEnum.Wavenumber_cm:
+        wl = 1./WAVEC * CM_TO_MICRON
+    else:
+        wl = WAVEC
+    A = np.array((13.58e-5, 3.48e-5, 37.0e-5, 37.0e-5))
+    B = np.array((7.52e-3,  2.3e-3, 12.0e-3, 12.0e-3))
+    D = np.array((0.0221,   0.025,    .0922, .0922))
+    loschpm3 = 2.687e19 / CUBIC_CM_TO_CUBIC_MICRON
+    fact = 8.0*(np.pi**3.0)/(3.0*(wl**4.0)*(loschpm3**2.0)) * SQ_MICRON_TO_SQ_CM * SQ_CM_TO_SQ_METER
+    sigma = np.zeros((4, NWAVE))
+    for j in range(4):
+        nr = 1.0 + A[j]*(1.0+B[j]/wl**2.)
+        sigma[j, :] = fact*(nr**2.0 - 1.0)**2.0*(6.0+3.0*D[j])/(6.0-7.0*D[j])
+
+    #k = sum_j sigma_j comp_j / sum_j comp_j
+    comp = np.zeros((NLAY, 4))
+    comp[:, 0] = c0
+    comp[:, 1] = rhe*c0
+    comp[:, 2] = rch4*c0
+    comp[:, 3] = f[:, 3]
+    sumwt = comp.sum(axis=1)
+    xc = comp @ sigma                                                     #(NLAY,NWAVE)
+    dxc = np.einsum('jw,ljg->wlg', sigma, dcomp)                          #(NWAVE,NLAY,NVMR)
+    dk = dxc/sumwt[None, :, None] - (xc.T/sumwt**2)[:, :, None]*dcomp.sum(axis=1)[None, :, :]
+
+    dtau_ray = k[:, :, None] + dk - np.einsum('wlm,lm->wl', dk, VMR)[:, :, None]
     return tau_ray, dtau_ray
 
 
@@ -6614,16 +7280,11 @@ def calc_thermal_emission_spectrum(ISPACE,WAVE,TAUTOT_PATH,EMITOT_PATH,TEMP,PRES
 ###############################################################################################
 @jit(nopython=True)
 def calc_thermal_emission_spectrumg(ISPACE,WAVE,TAUTOT_PATH,dTAUTOT_PATH,NVMR,TEMP,PRESS,TSURF,EMISSIVITY):
-
-
     """
     FUNCTION NAME : thermal_emission()
-
     DESCRIPTION : Function to calculate the spectrum considering only thermal emission from 
                   the surface and atmosphere (no scattering and no solar component)
-
     INPUTS : 
-
         ISPACE :: Flag indicating the spectral units (0 - Wavenumber in cm-1 ; 1 - Wavelength in um)
         WAVE(NWAVE) :: Wavenumber of wavelength array
         TAUTOT_PATH(NWAVE,NG,NLAYIN) :: Total optical depth along the line-of-sight in each layer and wavelength
@@ -6633,109 +7294,74 @@ def calc_thermal_emission_spectrumg(ISPACE,WAVE,TAUTOT_PATH,dTAUTOT_PATH,NVMR,TE
         PRESS(NLAYIN) :: Pressure of each layer along the path (Pa)
         TSURF :: Surface temperature (K) - If TSURF<0, then the planet is considered not to have surface
         EMISSIVITY(NWAVE) :: Emissivity of the surface
-
     OPTIONAL INPUTS:  none
-
     OUTPUTS : 
-
 	    SPECOUT(NWAVE,NG) :: Spectrum in W cm-2 sr-1 (cm-1)-1 or W cm-2 sr-1 um-1
         dSPECOUT(NWAVE,NG,NVMR+2+NDUST,NLAYIN) :: Gradient of the spectrum wrt each of the atmospheric parameters in each layer
         dTSURF(NWAVE,NG) :: Gradient of the spectrum wrt the surface temperature
- 
     CALLING SEQUENCE:
-
 	    SPECOUT,dSPECOUT,dTSURF = calc_thermal_emission_spectrumg(ISPACE,WAVE,TAUTOT_PATH,dTAUTOT_PATH,NVMR,TEMP,PRESS,TSURF,EMISSIVITY)
- 
     MODIFICATION HISTORY : Juan Alday (29/07/2021)
-
+                           Joe Penn (26/11/2026): gradients from the closed form dS/dtau_m = B_m T_m - R_m (T_m: transmission
+                           from the observer to the bottom of layer m, R_m: radiance reaching the observer from below
+                           layer m, including the ground), O(NLAYIN) instead of O(NLAYIN**2) per wavelength and g-ordinate
     """
-    
     #Getting relevant array sizes
     NWAVE = TAUTOT_PATH.shape[0]
     NG = TAUTOT_PATH.shape[1]
     NLAYIN = TAUTOT_PATH.shape[2]
     NPAR = dTAUTOT_PATH.shape[2]
-    
     SPECOUT = np.zeros((NWAVE,NG))  #Output spectrum
     dSPECOUT = np.zeros((NWAVE,NG,NPAR,NLAYIN))  #Gradient with respect to each atmospheric parameter in each layer
     dTSURF = np.zeros((NWAVE,NG)) #Gradient with respect to the surface temperature
-    
 
+    #Surface contribution only if the path reaches the bottom of the atmosphere (not a limb path)
+    p1 = PRESS[int(NLAYIN/2)-1]
+    p2 = PRESS[int(NLAYIN-1)]
+    ground = p2>p1
+
+    bb = np.zeros(NLAYIN)
+    dbbdT = np.zeros(NLAYIN)
+    tr = np.zeros(NLAYIN+1)        #tr[j+1] is the transmission from the observer to the bottom of layer j (tr[0] = 1)
     for iwave in range(NWAVE):
+        for j in range(NLAYIN):
+            bb[j],dbbdT[j] = planckg(ISPACE,WAVE[iwave],TEMP[j])
+        radground = 0.
+        dradgrounddT = 0.
+        if ground:
+            if TSURF<=0.0: #No surface contribution, getting temperature from bottom of atm
+                radground,dradgrounddT = planckg(ISPACE,WAVE[iwave],TEMP[NLAYIN-1])
+            else:
+                bbsurf,dbsurfdT = planckg(ISPACE,WAVE[iwave],TSURF)
+                radground = bbsurf * EMISSIVITY[iwave]
+                dradgrounddT = dbsurfdT * EMISSIVITY[iwave]
         for ig in range(NG):
-            
-            #Initialising values
-            tlayer = 0.
-            taud = 0.
-            trold = 1.
+            #Spectrum
+            tr[0] = 1.
             specg = 0.
-            
-            dtolddq = np.zeros((NPAR,NLAYIN))
-            dtrdq = np.zeros((NPAR,NLAYIN))
-            dspecg = np.zeros((NPAR,NLAYIN))
-            
-            #Calculating atmospheric contribution
-            #Looping through the layers along the path
             for j in range(NLAYIN):
-                
-                taud += TAUTOT_PATH[iwave,ig,j]
-                tlayer = np.exp(-TAUTOT_PATH[iwave,ig,j])
-                tr = trold * tlayer
-
-                #Calculating the spectrum
-                bb,dBdT = planckg(ISPACE,WAVE[iwave],TEMP[j])
-                specg += (trold-tr)*bb
-                
-                #Setting up the gradients
-                for k in range(NPAR):
-                    
-                    j1 = 0
-                    while j1<j:
-                        dtrdq[k,j1] = dtolddq[k,j1] * tlayer
-                        dspecg[k,j1] += (dtolddq[k,j1]-dtrdq[k,j1])*bb
-                        j1 += 1
-
-                    tmp = dTAUTOT_PATH[iwave,ig,k,j1]
-                    dtrdq[k,j1] = -tmp * tlayer * trold
-                    dspecg[k,j1] += (dtolddq[k,j1]-dtrdq[k,j1])*bb
-                    
-                    if k==NVMR:  #This is the index of the gradient with respect to the temperature
-                        dspecg[k,j] += (trold-tr)*dBdT
-
-                #Saving arrays for next iteration
-                trold = tr
-                j1 = 0
-                while j1<j:
-                    dtolddq[:,j1] = dtrdq[:,j1]
-                    j1 += 1
-                dtolddq[:,j1] = dtrdq[:,j1]
-
-            #Calculating surface contribution
-            p1 = PRESS[int(NLAYIN/2)-1]
-            p2 = PRESS[int(NLAYIN-1)]
-
-            tempgtsurf = 0.
-            if p2>p1:  #If not limb path, we add the surface contribution
-
-                if TSURF<=0.0: #No surface contribution, getting temperature from bottom of atm
-                    radground,dradgrounddT = planckg(ISPACE,WAVE[iwave],TEMP[NLAYIN-1])
-                else:
-                    bbsurf,dbsurfdT = planckg(ISPACE,WAVE[iwave],TSURF)
-                    
-                    radground = bbsurf * EMISSIVITY[iwave]
-                    dradgrounddT = dbsurfdT * EMISSIVITY[iwave]
-
-                specg += trold*radground
-                tempgtsurf = trold * dradgrounddT
-
-                for j in range(NLAYIN):
-                    for k in range(NPAR):
-                        dspecg[k,j] += radground * dtolddq[k,j]
-
+                tr[j+1] = tr[j] * np.exp(-TAUTOT_PATH[iwave,ig,j])
+                specg += (tr[j]-tr[j+1])*bb[j]
+            if ground:
+                specg += tr[NLAYIN]*radground
             SPECOUT[iwave,ig] = specg
-            dSPECOUT[iwave,ig,:,:] = dspecg[:,:]
-            dTSURF[iwave,ig] = tempgtsurf
-            
+
+            #Gradients, from the bottom of the path: rbelow is the radiance reaching the observer from below layer j
+            rbelow = tr[NLAYIN]*radground if ground else 0.
+            for j in range(NLAYIN-1,-1,-1):
+                dsdtau = bb[j]*tr[j+1] - rbelow
+                for k in range(NPAR):
+                    dSPECOUT[iwave,ig,k,j] = dsdtau * dTAUTOT_PATH[iwave,ig,k,j]
+                dSPECOUT[iwave,ig,NVMR,j] += (tr[j]-tr[j+1])*dbbdT[j]
+                rbelow += (tr[j]-tr[j+1])*bb[j]
+
+            #Temperature of the ground
+            if ground:
+                if TSURF<=0.0:
+                    #The ground radiance is the Planck function at the temperature of the bottom layer
+                    dSPECOUT[iwave,ig,NVMR,NLAYIN-1] += tr[NLAYIN] * dradgrounddT
+                else:
+                    dTSURF[iwave,ig] = tr[NLAYIN] * dradgrounddT
     return SPECOUT,dSPECOUT,dTSURF
 
 

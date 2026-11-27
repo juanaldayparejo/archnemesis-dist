@@ -31,6 +31,7 @@ from archnemesis.enum import (
 
 import archnemesis.cfg.logs as logging
 _lgr = logging.getLogger(__name__)
+_WARNED = set()   #Warnings already issued (only once per process)
 
 AVOGAD = 6.02214076e23
 """
@@ -137,6 +138,8 @@ class Layer_0:
         Layer_0.layer_split()
         Layer_0.layer_average()
         Layer_0.layer_averageg()
+        Layer_0.calc_layering()
+        Layer_0.calc_layeringg()
 
         """
         self.RADIUS = RADIUS
@@ -162,11 +165,24 @@ class Layer_0:
         self.CONT = None       #(NLAY,NDUST)  Line-of-sight column density of each dust population in each layer (particles/m2)
         self.FRAC = None     #(NLAY) Fraction of para-h2 in each layer
         
-        #Matrices relating the properties at the reference input profiles wrt the properties of each layer 
-        self.DTE = None        #(NLAY,NP)
-        self.DAM = None        #(NLAY,NP)
-        self.DCO = None        #(NLAY,NP)
-        self.DPH = None        #(NLAY,NP)
+        #Matrices relating the properties of each layer to the properties at the levels of the input profiles
+        #(calculated by calc_layeringg). DTE, DAM, DCO and DPH relate each layer property to the same profile
+        #(temperature, vmr, aerosol and para-H2 profiles). The others give the rate of change of a layer property with
+        #the temperature (_T) or molecular weight (_M) profiles: through the absorber-weighted integration and, if the
+        #heights follow hydrostatic equilibrium (DHDT/DHDM in calc_layeringg), through the heights of the levels
+        self.DTE = None        #(NLAY,NP) d TEMP / d T
+        self.DAM = None        #(NLAY,NP) d AMOUNT / d VMR
+        self.DCO = None        #(NLAY,NP) d CONT / d DUST
+        self.DPH = None        #(NLAY,NP) d FRAC / d PARAH2
+        self.DAM_T = None      #(NLAY,NP,NVMR) d AMOUNT / d T
+        self.DCO_T = None      #(NLAY,NP,NDUST) d CONT / d T
+        self.DLNP_T = None     #(NLAY,NP) d ln(PRESS) / d T
+        self.DLNDELH_T = None  #(NLAY,NP) d ln(DELH) / d T (hydrostatic heights only)
+        self.DAM_M = None      #(NLAY,NP,NVMR) d AMOUNT / d MOLWT (hydrostatic heights only)
+        self.DTE_M = None      #(NLAY,NP) d TEMP / d MOLWT (hydrostatic heights only)
+        self.DCO_M = None      #(NLAY,NP,NDUST) d CONT / d MOLWT
+        self.DLNP_M = None     #(NLAY,NP) d ln(PRESS) / d MOLWT (hydrostatic heights only)
+        self.DLNDELH_M = None  #(NLAY,NP) d ln(DELH) / d MOLWT (hydrostatic heights only)
 
         #Optical depths in each layer
         self.NWAVE = None  #Number of calculation wavelengths
@@ -415,7 +431,7 @@ class Layer_0:
 
     ####################################################################################################
 
-    def calc_layeringg(self, H, P, T, ID, VMR, DUST, PARAH2, MOLWT=None):
+    def calc_layeringg(self, H, P, T, ID, VMR, DUST, PARAH2, MOLWT=None, DHDT=None, DHDM=None):
         """
         
         Function to split atmosphere into layer and calculate their effective properties.
@@ -443,6 +459,11 @@ class Layer_0:
             the column j corresponds to the dust population.
         @param MOLWT: 1D array (NP)
             Molecular weight at each altitude level in kg mol-1 (only required if DUST_UNITS are in particles per gram of atm)
+        @param DHDT, DHDM: 2D arrays (NP,NP)
+            Rate of change of the heights H with the temperature and the molecular weight at each level, if the heights
+            follow hydrostatic equilibrium (Atmosphere.calc_hydrostatH_derivatives). If given, the layer derivative
+            matrices (DTE, DAM_T, DCO_T, DCO_M, DLNP_T) also include the change of the layers with the heights, and
+            DAM_M, DTE_M, DLNDELH_T, DLNDELH_M and DLNP_M are calculated (see __init__). Not implemented for LAYTYP=3.
         """
         
         #Splitting the atmosphere into layers - Calculating the BASEH and BASEP of each layer
@@ -450,6 +471,39 @@ class Layer_0:
         
         #Once we have the layers, we calculate the effective properties of each layer
         self.layer_averageg(ID=ID, VMR=VMR, DUST=DUST, PARAH2=PARAH2, MOLWT=MOLWT)
+
+        #If the heights of the profile follow hydrostatic equilibrium, the layer properties also change with the
+        #temperature and molecular weight profiles through the heights
+        self.DAM_M = None
+        self.DTE_M = None
+        self.DLNDELH_T = None
+        self.DLNDELH_M = None
+        self.DLNP_M = None
+        if DHDT is not None and self.LAYTYP == LayerTypeEnum.EQUAL_PATH_LENGTH:
+            if 'EQUAL_PATH_LENGTH' not in _WARNED:
+                _WARNED.add('EQUAL_PATH_LENGTH')
+                _lgr.warning('calc_layeringg :: the rate of change of the layer properties with the hydrostatic heights '
+                             'is not implemented for LAYTYP=3 (equal path length); the gradients will not include it')
+            DHDT, DHDM = None, None
+        if DHDT is not None:
+            DTH, DAH, DCH, DDELH, DLNPH = layer_height_derivatives(self.RADIUS, H, P, T, VMR, DUST, self.BASEH, self.BASEP,
+                                                     self.LAYTYP, LAYANG=self.LAYANG, LAYINT=self.LAYINT,
+                                                     LAYHT=self.LAYHT, NINT=self.NINT,
+                                                     DUST_UNITS=self.DUST_UNITS_FLAG, XMOLWT=MOLWT)
+            self.DTE = self.DTE + DTH @ DHDT
+            self.DAM_T = self.DAM_T + np.transpose(np.tensordot(DAH, DHDT, axes=(1,0)), (0,2,1))
+            self.DCO_T = self.DCO_T + np.transpose(np.tensordot(DCH, DHDT, axes=(1,0)), (0,2,1))
+            #Rate of change of ln(DELH) with the temperature and molecular weight profiles (DELH is used for the
+            #density in the collision-induced absorption)
+            DLNDELH = DDELH / self.DELH[:, None]
+            self.DLNDELH_T = DLNDELH @ DHDT
+            self.DLNP_T = self.DLNP_T + DLNPH @ DHDT
+            if DHDM is not None:
+                self.DLNDELH_M = DLNDELH @ DHDM
+                self.DLNP_M = DLNPH @ DHDM
+                self.DCO_M = self.DCO_M + np.transpose(np.tensordot(DCH, DHDM, axes=(1,0)), (0,2,1))
+                self.DAM_M = np.transpose(np.tensordot(DAH, DHDM, axes=(1,0)), (0,2,1))
+                self.DTE_M = DTH @ DHDM
 
     ####################################################################################################
 
@@ -547,7 +601,7 @@ class Layer_0:
             (only required if DUST_UNITS is in partcles per gram of atm)
         """
         # get averaged layer properties
-        HEIGHT,PRESS,TEMP,TOTAM,AMOUNT,PP,CONT,FRAC,DELH,BASET,LAYSF,DTE,DAM,DCO,DPH\
+        HEIGHT,PRESS,TEMP,TOTAM,AMOUNT,PP,CONT,FRAC,DELH,BASET,LAYSF,DTE,DAM,DCO,DPH,DAM_T,DCO_T,DCO_M,DLNP_T\
             = layer_averageg(RADIUS=self.RADIUS, H=self.H, P=self.P, T=self.T,
                 ID=ID, VMR=VMR, DUST=DUST, PARAH2=PARAH2, BASEH=self.BASEH, BASEP=self.BASEP,
                 LAYANG=self.LAYANG, LAYINT=self.LAYINT, LAYHT=self.LAYHT,
@@ -567,6 +621,10 @@ class Layer_0:
         self.DAM = DAM
         self.DCO = DCO
         self.DPH = DPH
+        self.DAM_T = DAM_T
+        self.DCO_T = DCO_T
+        self.DCO_M = DCO_M
+        self.DLNP_T = DLNP_T
     ####################################################################################################
 
     def plot_Layer(self):
@@ -1103,6 +1161,21 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
         Matrix relating the absorber amounts in each layer (AMOUNT) to the input VMR profile (VMR)
     @param DCO: 2D array
         Matrix relating the dust amounts in each layer (CONT) to the input dust profile (DUST)
+    @param DAM_T: 3D array
+        DAM_T[i,j,k] is the rate of change of the amount of gas k in layer i (AMOUNT) with the temperature at
+        point j of the input profile (T), at fixed heights
+    @param DCO_T: 3D array
+        DCO_T[i,j,k] is the rate of change of the amount of dust population k in layer i (CONT) with the temperature
+        at point j of the input profile (T), at fixed heights (only non-zero for dust in particles per gram of atm)
+    @param DCO_M: 3D array
+        DCO_M[i,j,k] is the rate of change of the amount of dust population k in layer i (CONT) with the molecular
+        weight (kg mol-1) at point j of the input profile (only non-zero for dust in particles per gram of atm)
+    @param DLNP_T: 2D array
+        DLNP_T[i,j] is the rate of change of ln(PRESS) in layer i with the temperature at point j of the input
+        profile, at fixed heights (absorber-weighted integration)
+
+    The last four outputs (DAM_T, DCO_T, DCO_M, DLNP_T) were added for the analytical Jacobian; layer_averageg returns
+    19 values.
     """
 
     from scipy.integrate import simpson
@@ -1184,6 +1257,13 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
     DAM = np.zeros((NLAY, NPRO))
     #DPH = matrix to relate para-H2 in each layer (FRAC) to that in the input profiles (PARAH2)
     DPH = np.zeros((NLAY, NPRO))
+    #DAM_T, DCO_T = rate of change of the gas and dust amounts in each layer with the temperature in the input profiles
+    #(the number density at fixed height, P/(k_B T), changes with temperature)
+    DAM_T = np.zeros((NLAY, NPRO, NVMR))
+    DCO_T = np.zeros((NLAY, NPRO, NDUST))
+    DCO_M = np.zeros((NLAY, NPRO, NDUST))
+    #DLNP_T = rate of change of ln(PRESS) in each layer with the temperature in the input profiles
+    DLNP_T = np.zeros((NLAY, NPRO))
 
     # Ensure NINT is odd for Simpson's rule
     if NINT % 2 == 0:
@@ -1275,8 +1355,22 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
                     DCO[ilay,JJ[ilay]] = DCO[ilay,JJ[ilay]] + (1.0-F[ilay])
                     DCO[ilay,JJ[ilay]+1] = DCO[ilay,JJ[ilay]+1] + (F[ilay])
             else:
-                    DCO[ilay,JJ[ilay]] = DCO[ilay,JJ[ilay]] + (1.0-F[ilay]) * TOTAM * MOLWT /AVOGAD
-                    DCO[ilay,JJ[ilay]+1] = DCO[ilay,JJ[ilay]+1] + (F[ilay]) * TOTAM * MOLWT /AVOGAD
+                for ilay in range(NLAY):
+                    DCO[ilay,JJ[ilay]] = DCO[ilay,JJ[ilay]] + (1.0-F[ilay]) * TOTAM[ilay] * MOLWT[ilay] /AVOGAD
+                    DCO[ilay,JJ[ilay]+1] = DCO[ilay,JJ[ilay]+1] + (F[ilay]) * TOTAM[ilay] * MOLWT[ilay] /AVOGAD
+
+        #Amounts proportional to TOTAM = PRESS/(k_B*TEMP)*DELS
+        if VMR.ndim > 1:
+            for J in range(NVMR):
+                DAM_T[:,:,J] = -(AMOUNT[:,J]/TEMP)[:,None] * DTE
+        else:
+            DAM_T[:,:,0] = -(AMOUNT/TEMP)[:,None] * DTE
+        if DUST is not None and DUST_UNITS is not None:
+            for J in range(NDUST):
+                if DUST_UNITS[J] == -1:
+                    DCO_T[:,:,J] = -((CONT[:,J] if DUST.ndim > 1 else CONT)/TEMP)[:,None] * DTE
+                    #CONT proportional to MOLWT (g mol-1), interpolated as the temperature (DTE)
+                    DCO_M[:,:,J] = ((CONT[:,J] if DUST.ndim > 1 else CONT)/MOLWT*1000.)[:,None] * DTE
                 
     elif LAYINT == LayerIntegrationSchemeEnum.ABSORBER_WEIGHTED_AVERAGE:
         
@@ -1295,6 +1389,8 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
             temp,JJ,F = interpg(H,T,h)                  #temperature at the NINT points (K)
             frac,JJP,FP = interpg(H,PARAH2,h)           #fraction of para-H2 at the NINT points 
             duds = p/(k_B*temp)                         #number density at the NINT points (m-3)
+            dudsdt = -duds/temp                         #its rate of change with temperature (m-3 K-1)
+            JJT, FT = JJ, F                             #interpolation of the temperature profile to the NINT points
 
             amount = np.zeros((NINT, NVMR))
 
@@ -1304,9 +1400,13 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
             TEMP[I]  = simpson(temp*duds,x=S)/TOTAM[I]  #effective temperature of the layer (K)
             FRAC[I]  = simpson(frac*duds,x=S)/TOTAM[I]  #effective fraction of para-H2 in the layer
 
+            #TEMP = simpson(p/k_B)/TOTAM, where only TOTAM depends on temperature: DTE = -TEMP/TOTAM dTOTAM/dT
             for iint in range(NINT):
-                DTE[I,JJ[iint]] = DTE[I,JJ[iint]] + (1.-F[iint])*w[iint]*duds[iint]
-                DTE[I,JJ[iint]+1] = DTE[I,JJ[iint]+1] + (F[iint])*w[iint]*duds[iint]
+                DTE[I,JJ[iint]] = DTE[I,JJ[iint]] - (1.-F[iint])*w[iint]*dudsdt[iint]*TEMP[I]
+                DTE[I,JJ[iint]+1] = DTE[I,JJ[iint]+1] - (F[iint])*w[iint]*dudsdt[iint]*TEMP[I]
+                #PRESS = simpson(p*duds)/TOTAM
+                DLNP_T[I,JJ[iint]] = DLNP_T[I,JJ[iint]] + (1.-F[iint])*w[iint]*dudsdt[iint]*(p[iint] - PRESS[I])
+                DLNP_T[I,JJ[iint]+1] = DLNP_T[I,JJ[iint]+1] + (F[iint])*w[iint]*dudsdt[iint]*(p[iint] - PRESS[I])
 
                 DPH[I,JJP[iint]] = DPH[I,JJP[iint]] + (1.-FP[iint])*w[iint]*duds[iint]
                 DPH[I,JJP[iint]+1] = DPH[I,JJP[iint]+1] + (FP[iint])*w[iint]*duds[iint]
@@ -1330,6 +1430,12 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
             for iint in range(NINT):
                 DAM[I,JJ[iint]] = DAM[I,JJ[iint]] + (1.-F[iint])*duds[iint]*w[iint]
                 DAM[I,JJ[iint]+1] = DAM[I,JJ[iint]+1] + (F[iint])*duds[iint]*w[iint]
+
+            #Rate of change of the gas amounts with the temperature profile
+            amount2 = amount.reshape(NINT, -1)
+            for iint in range(NINT):
+                DAM_T[I,JJT[iint],:] = DAM_T[I,JJT[iint],:] + (1.-FT[iint])*w[iint]*dudsdt[iint]*amount2[iint,:]
+                DAM_T[I,JJT[iint]+1,:] = DAM_T[I,JJT[iint]+1,:] + (FT[iint])*w[iint]*dudsdt[iint]*amount2[iint,:]
 
 
             #Computing the aerosol column densities and gradients
@@ -1367,12 +1473,29 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
                         DCO[I,JJ[iint]] = DCO[I,JJ[iint]] + (1.-F[iint])*w[iint]*duds[iint]*molwt[iint]/AVOGAD
                         DCO[I,JJ[iint]+1] = DCO[I,JJ[iint]+1] + (F[iint])*w[iint]*duds[iint]*molwt[iint]/AVOGAD
 
+                #Rate of change of the dust amounts (in particles per gram of atm) with the temperature profile
+                if DUST_UNITS is not None:
+                    dd2 = dd.reshape(NINT, -1)
+                    for J in range(NDUST):
+                        if DUST_UNITS[J] == -1:
+                            for iint in range(NINT):
+                                gt = w[iint]*dudsdt[iint]*dd2[iint,J]*molwt[iint]/AVOGAD
+                                DCO_T[I,JJT[iint],J] = DCO_T[I,JJT[iint],J] + (1.-FT[iint])*gt
+                                DCO_T[I,JJT[iint]+1,J] = DCO_T[I,JJT[iint]+1,J] + (FT[iint])*gt
+                                gm = w[iint]*duds[iint]*dd2[iint,J]*1000./AVOGAD     #molwt in g mol-1
+                                DCO_M[I,JJT[iint],J] = DCO_M[I,JJT[iint],J] + (1.-FT[iint])*gm
+                                DCO_M[I,JJT[iint]+1,J] = DCO_M[I,JJT[iint]+1,J] + (FT[iint])*gm
+
         #Finishing the integration for the matrices
         for IPRO in range(NPRO):
             DTE[:,IPRO] = DTE[:,IPRO] * DELS / (NINT-1.) / 3. / TOTAM
             DPH[:,IPRO] = DPH[:,IPRO] * DELS / (NINT-1.) / 3. / TOTAM
             DAM[:,IPRO] = DAM[:,IPRO] * DELS / (NINT-1.) / 3.
             DCO[:,IPRO] = DCO[:,IPRO] * DELS / (NINT-1.) / 3.
+            DAM_T[:,IPRO,:] = (DAM_T[:,IPRO,:].T * DELS / (NINT-1.) / 3.).T
+            DCO_T[:,IPRO,:] = (DCO_T[:,IPRO,:].T * DELS / (NINT-1.) / 3.).T
+            DCO_M[:,IPRO,:] = (DCO_M[:,IPRO,:].T * DELS / (NINT-1.) / 3.).T
+            DLNP_T[:,IPRO] = DLNP_T[:,IPRO] * DELS / (NINT-1.) / 3. / TOTAM / PRESS
 
     # Scale back to vertical layers
     TOTAM = TOTAM / LAYSF
@@ -1390,11 +1513,14 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
     for IPRO in range(NPRO):
         DAM[:,IPRO] = DAM[:,IPRO] / LAYSF
         DCO[:,IPRO] = DCO[:,IPRO] / LAYSF
+        DAM_T[:,IPRO,:] = (DAM_T[:,IPRO,:].T / LAYSF).T
+        DCO_T[:,IPRO,:] = (DCO_T[:,IPRO,:].T / LAYSF).T
+        DCO_M[:,IPRO,:] = (DCO_M[:,IPRO,:].T / LAYSF).T
 
     if DUST_UNITS is not None:
         XMOLWT /= 1000. #Converting back to molecular weight in kg mol-1
 
-    return HEIGHT,PRESS,TEMP,TOTAM,AMOUNT,PP,CONT,FRAC,DELH,BASET,LAYSF,DTE,DAM,DCO,DPH
+    return HEIGHT,PRESS,TEMP,TOTAM,AMOUNT,PP,CONT,FRAC,DELH,BASET,LAYSF,DTE,DAM,DCO,DPH,DAM_T,DCO_T,DCO_M,DLNP_T
 
 #########################################################################################
 
@@ -1575,5 +1701,241 @@ def read_play():
             pbase[i] = float(s[0])
 
     return nlay,pbase
+
+#########################################################################################
+def _linear_brackets(X_data, X):
+    """
+    Brackets and weights of the linear interpolation in X_data (increasing) at the points X, as in interpg
+    (extrapolating from the end segments)
+    """
+    J = np.clip(np.searchsorted(X_data, X, side='right') - 1, 0, len(X_data) - 2)
+    F = (X - X_data[J]) / (X_data[J+1] - X_data[J])
+    return J, F
+
+#########################################################################################
+
+def base_height_derivatives(H, P, BASEH, BASEP, LAYTYP, LAYHT):
+    """
+    Rate of change of the base heights of the layers with the heights of the input profile, for the layering
+    schemes in which the bases are defined by pressure (the base heights move with the profile) or by height
+
+    Outputs
+    -------
+    @return DBH: 2D array (NLAY,NPRO)
+        DBH[i,j] is the rate of change of BASEH[i] with H[j]
+    """
+    NLAY = len(BASEH)
+    NPRO = len(H)
+    DBH = np.zeros((NLAY, NPRO))
+
+    #layer_split resets LAYHT to the bottom of the profile if it is below it (the base then moves with H[0], and the
+    #pressure at the base is P[0])
+    clamped = LAYHT < H[0]
+
+    if LAYTYP in (LayerTypeEnum.EQUAL_PRESSURE, LayerTypeEnum.EQUAL_LOG_PRESSURE, LayerTypeEnum.BASE_PRESSURE):
+        #BASEH = interp(P[::-1],H[::-1],BASEP), linear in pressure
+        x = P[::-1]
+        J, F = _linear_brackets(x, BASEP)
+        for i in range(NLAY):
+            DBH[i, NPRO-1-J[i]] += 1.0 - F[i]
+            DBH[i, NPRO-1-(J[i]+1)] += F[i]
+
+        if LAYTYP != LayerTypeEnum.BASE_PRESSURE and not clamped:
+            #BASEP depends on the pressure at LAYHT, PBOT = interp(H,P,LAYHT)
+            jb, fb = _linear_brackets(H, np.array([LAYHT]))
+            jb, fb = jb[0], fb[0]
+            dpdh = (P[jb+1] - P[jb]) / (H[jb+1] - H[jb])
+            dPBOT = np.zeros(NPRO)
+            dPBOT[jb] = -dpdh * (1.0 - fb)
+            dPBOT[jb+1] = -dpdh * fb
+            PBOT = (1.0 - fb) * P[jb] + fb * P[jb+1]
+            frac = np.arange(NLAY) / NLAY
+            if LAYTYP == LayerTypeEnum.EQUAL_PRESSURE:
+                dBASEPdPBOT = 1.0 - frac
+            else:
+                dBASEPdPBOT = (1.0 - frac) * BASEP / PBOT
+            slope = (x[J+1] - x[J])
+            slope = (H[::-1][J+1] - H[::-1][J]) / slope        #dBASEH/dBASEP
+            DBH += (slope * dBASEPdPBOT)[:, None] * dPBOT[None, :]
+
+    elif LAYTYP == LayerTypeEnum.EQUAL_HEIGHT:
+        #BASEH = linspace(LAYHT, H[-1], NLAY+1)[:-1]
+        DBH[:, -1] = np.arange(NLAY) / NLAY
+        if clamped:
+            DBH[:, 0] = 1.0 - np.arange(NLAY) / NLAY
+
+    elif LAYTYP == LayerTypeEnum.BASE_HEIGHT:
+        pass
+
+    else:
+        raise NotImplementedError(f'base_height_derivatives :: layering scheme {LAYTYP} not implemented')
+
+    return DBH
+
+#########################################################################################
+
+def layer_height_derivatives(RADIUS, H, P, T, VMR, DUST, BASEH, BASEP, LAYTYP,
+                             LAYANG=0.0, LAYINT=LayerIntegrationSchemeEnum.MID_PATH, LAYHT=0.0, NINT=101,
+                             DUST_UNITS=None, XMOLWT=None):
+    """
+    Rate of change of the layer temperatures and of the gas and dust amounts in each layer (as calculated by
+    layer_averageg) with the heights of the input profile, at fixed pressures, temperatures, vmrs, dust abundances
+    and molecular weights of the profile points. A change of the heights moves the points at which the profiles are
+    interpolated and, when the layers are defined by pressure, the layer bases.
+
+    Inputs as layer_averageg, and
+    @param LAYTYP: LayerType (enum)
+        Layering scheme used to calculate BASEH and BASEP
+
+    Outputs
+    -------
+    @return DTH: 2D array (NLAY,NPRO)
+        Rate of change of TEMP with H
+    @return DAH: 3D array (NLAY,NPRO,NVMR)
+        Rate of change of AMOUNT with H
+    @return DCH: 3D array (NLAY,NPRO,NDUST)
+        Rate of change of CONT with H
+    @return DDELH: 2D array (NLAY,NPRO)
+        Rate of change of the layer thicknesses DELH with H
+    @return DLNPH: 2D array (NLAY,NPRO)
+        Rate of change of ln(PRESS) with H
+    """
+
+    k_B = 1.38065e-23
+
+    NLAY = len(BASEH)
+    NPRO = len(H)
+    VMR = VMR.reshape(NPRO, -1)
+    NVMR = VMR.shape[1]
+    if DUST is not None:
+        DUST = DUST.reshape(NPRO, -1)
+        NDUST = DUST.shape[1]
+    else:
+        NDUST = 0
+    per_gram = np.zeros(NDUST, dtype=bool)
+    if DUST_UNITS is not None:
+        per_gram[:] = np.asarray(DUST_UNITS[:NDUST]) == -1
+    MW = np.zeros(NPRO) if XMOLWT is None else np.asarray(XMOLWT) * 1000.   #g mol-1
+
+    #Layer geometry and its derivatives
+    sin = np.sin(LAYANG*np.pi/180)
+    cos = np.cos(LAYANG*np.pi/180)
+    z0 = RADIUS + LAYHT
+    zmax = RADIUS + H[-1]
+    SMAX = np.sqrt(zmax**2-(z0*sin)**2)-z0*cos
+    BASES = np.sqrt((RADIUS+BASEH)**2-(z0*sin)**2)-z0*cos
+
+    DBH = base_height_derivatives(H, P, BASEH, BASEP, LAYTYP, LAYHT)                      #(NLAY,NPRO)
+    DBS = DBH * ((RADIUS+BASEH)/np.sqrt((RADIUS+BASEH)**2-(z0*sin)**2))[:, None]
+    DSMAX = np.zeros(NPRO)
+    DSMAX[-1] = zmax/np.sqrt(zmax**2-(z0*sin)**2)
+
+    S0 = BASES
+    S1 = np.append(BASES[1:], SMAX)
+    DS0 = DBS
+    DS1 = np.vstack([DBS[1:], DSMAX[None, :]])
+    DELS = S1 - S0
+    DDELS = DS1 - DS0
+    DELH = np.append(BASEH[1:] - BASEH[:-1], H[-1] - BASEH[-1])
+    DH1 = np.vstack([DBH[1:], np.eye(NPRO)[-1][None, :]])
+    DDELH = DH1 - DBH
+    LAYSF = DELS / DELH
+    DLNSF = DDELS / DELS[:, None] - DDELH / DELH[:, None]                                 #d ln(LAYSF) / dH
+
+    def profile_points(h, dh):
+        """Values and slopes of the profiles at heights h, and the displacements e = dh/dH - (interpolation weights)"""
+        J, F = _linear_brackets(H, h)
+        dH = H[J+1] - H[J]
+        e = dh.copy()
+        n = np.arange(len(h))
+        e[n, J] -= 1.0 - F
+        e[n, J+1] -= F
+
+        def val(Y):
+            return (1.0-F)*Y[J] + F*Y[J+1], (Y[J+1]-Y[J])/dH
+        return val, e
+
+    DTH = np.zeros((NLAY, NPRO))
+    DAH = np.zeros((NLAY, NPRO, NVMR))
+    DCH = np.zeros((NLAY, NPRO, NDUST))
+    DLNPH = np.zeros((NLAY, NPRO))
+
+    if LAYINT == LayerIntegrationSchemeEnum.MID_PATH:
+        S = (S0 + S1) / 2
+        DS = (DS0 + DS1) / 2
+        h = np.sqrt(S**2+z0**2+2*S*z0*cos) - RADIUS
+        dh = ((S+z0*cos)/(h+RADIUS))[:, None] * DS
+        val, e = profile_points(h, dh)
+        p, dp = val(P)
+        t, dt = val(T)
+        duds = p/(k_B*t)
+        dduds = (duds*(dp/p - dt/t))[:, None] * e
+        TOTAM = duds*DELS
+        DTOT = dduds*DELS[:, None] + duds[:, None]*DDELS
+        DTH[:, :] = dt[:, None] * e
+        DLNPH[:, :] = (dp / p)[:, None] * e
+        for g in range(NVMR):
+            q, dq = val(VMR[:, g])
+            DAH[:, :, g] = (dq[:, None]*e)*TOTAM[:, None] + q[:, None]*DTOT
+            DAH[:, :, g] = DAH[:, :, g]/LAYSF[:, None] - (q*TOTAM/LAYSF)[:, None]*DLNSF
+        for d in range(NDUST):
+            dd, ddd = val(DUST[:, d])
+            if per_gram[d]:
+                mw, dmw = val(MW)
+                cont = dd*TOTAM*mw/AVOGAD
+                dcont = ((ddd*TOTAM*mw + dd*TOTAM*dmw)[:, None]*e + (dd*mw)[:, None]*DTOT)/AVOGAD
+            else:
+                cont = dd*DELS
+                dcont = (ddd*DELS)[:, None]*e + dd[:, None]*DDELS
+            DCH[:, :, d] = dcont/LAYSF[:, None] - (cont/LAYSF)[:, None]*DLNSF
+
+    elif LAYINT == LayerIntegrationSchemeEnum.ABSORBER_WEIGHTED_AVERAGE:
+        w = np.ones(NINT)
+        w[1:-1:2] = 4.
+        w[2:-1:2] = 2.
+        u = np.linspace(0.0, 1.0, NINT)
+        for I in range(NLAY):
+            S = S0[I] + DELS[I]*u
+            DS = (1.0-u)[:, None]*DS0[I][None, :] + u[:, None]*DS1[I][None, :]
+            h = np.sqrt(S**2+z0**2+2*S*z0*cos) - RADIUS
+            dh = ((S+z0*cos)/(h+RADIUS))[:, None] * DS
+            val, e = profile_points(h, dh)
+            p, dp = val(P)
+            t, dt = val(T)
+            duds = p/(k_B*t)
+            dduds = (duds*(dp/p - dt/t))[:, None] * e                                    #(NINT,NPRO)
+            c = DELS[I]/(NINT-1.)/3.
+            dc = DDELS[I]/(NINT-1.)/3.
+            tot = c*np.sum(w*duds)
+            dtot = dc*np.sum(w*duds) + c*(w @ dduds)
+            #TEMP = c sum(w p/k_B) / TOTAM
+            sp = c*np.sum(w*p/k_B)
+            dsp = dc*np.sum(w*p/k_B) + c*(w*dp/k_B) @ e
+            DTH[I] = dsp/tot - sp*dtot/tot**2
+            #PRESS = c sum(w p duds) / TOTAM
+            spp = c*np.sum(w*p*duds)
+            dspp = dc*np.sum(w*p*duds) + c*((w*dp*duds) @ e + (w*p) @ dduds)
+            DLNPH[I] = (dspp/tot - spp*dtot/tot**2) / (spp/tot)
+            for g in range(NVMR):
+                q, dq = val(VMR[:, g])
+                am = c*np.sum(w*q*duds)
+                dam = dc*np.sum(w*q*duds) + c*((w*dq*duds) @ e + (w*q) @ dduds)
+                DAH[I, :, g] = dam/LAYSF[I] - am/LAYSF[I]*DLNSF[I]
+            for d in range(NDUST):
+                dd, ddd = val(DUST[:, d])
+                if per_gram[d]:
+                    mw, dmw = val(MW)
+                    cont = c*np.sum(w*dd*duds*mw)/AVOGAD
+                    dcont = (dc*np.sum(w*dd*duds*mw) + c*((w*(ddd*duds*mw + dd*duds*dmw)) @ e
+                                                           + (w*dd*mw) @ dduds))/AVOGAD
+                else:
+                    cont = c*np.sum(w*dd)
+                    dcont = dc*np.sum(w*dd) + c*(w*ddd) @ e
+                DCH[I, :, d] = dcont/LAYSF[I] - cont/LAYSF[I]*DLNSF[I]
+
+    else:
+        raise NotImplementedError(f'layer_height_derivatives :: layer integration scheme {LAYINT} not implemented')
+
+    return DTH, DAH, DCH, DDELH, DLNPH
 
 #########################################################################################

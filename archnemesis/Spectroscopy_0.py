@@ -1718,7 +1718,7 @@ class Spectroscopy_0:
             raise ValueError('error in write_table_hdf5 :: selected ILBL has not been implemented yet (only ILBL=2 is currently working)')
 
     ######################################################################################################
-    def calc_klblg(self,npoints,press,temp,MakePlot=False):
+    def calc_klblg(self,npoints,press,temp,MakePlot=False,return_dlnp=False):
         """
         Calculate the absorption coefficient at a given pressure and temperature
         looking at pre-tabulated line-by-line tables (assumed to be already stored in this class)
@@ -1745,6 +1745,8 @@ class Spectroscopy_0:
 
         K(NWAVE,NPOINTS,NGAS) :: Absorption cross sections of each gas in each p-T point
         dKdT(NWAVE,NPOINTS,NGAS) :: Rate of change of the absorption cross section with temperature for each gas in each p-T point
+        dKdlnP(NWAVE,NPOINTS,NGAS) :: Rate of change of the absorption cross section with ln(pressure) (only if
+                                      return_dlnp; zero where the pressure is outside the table and clamped)
 
         """
 
@@ -1757,9 +1759,10 @@ class Spectroscopy_0:
         TEMP = self.TEMP
         kgood = np.zeros([self.NWAVE,npoints,self.NGAS])
         dkgooddT = np.zeros([self.NWAVE,npoints,self.NGAS])
+        dkgooddlnp = np.zeros([self.NWAVE,npoints,self.NGAS])
         for ipoint in range(npoints):
-
             p_l = np.log(press[ipoint])
+            p_clamped = (p_l < np.min(PRESS)) or (p_l > np.max(PRESS))
             if p_l < np.min(PRESS):
                 p_l = np.min(PRESS)
             if p_l > np.max(PRESS):
@@ -1867,6 +1870,10 @@ class Spectroscopy_0:
             
             
             dkgooddT[igood[0],ipoint,igood[1]] = kgood[igood[0],ipoint,igood[1]] * dxdt
+            if return_dlnp and not p_clamped:
+                dxdp = (-np.log(klo1[igood[0],igood[1]])*(1.0-u1) - np.log(klo2[igood[0],igood[1]])*u1
+                        + np.log(khi1[igood[0],igood[1]])*(1.0-u2) + np.log(khi2[igood[0],igood[1]])*u2) / (PRESS[ip+1]-PRESS[ip])
+                dkgooddlnp[igood[0],ipoint,igood[1]] = kgood[igood[0],ipoint,igood[1]] * dxdp
             
 
             ibad = np.where( (klo1<=0.0) | (klo2<=0.0) | (khi1<=0.0) | (khi2<=0.0) )   #Linear interpolation if any corner is zero
@@ -1882,8 +1889,13 @@ class Spectroscopy_0:
                     +klo2[ibad[0],ibad[1]]*(1.0-v)*du1dt
             
             dkgooddT[ibad[0],ipoint,ibad[1]] = dxdt
+            if return_dlnp and not p_clamped:
+                dkgooddlnp[ibad[0],ipoint,ibad[1]] = (-klo1[ibad[0],ibad[1]]*(1.0-u1) - klo2[ibad[0],ibad[1]]*u1
+                                                      + khi1[ibad[0],ibad[1]]*(1.0-u2) + khi2[ibad[0],ibad[1]]*u2) / (PRESS[ip+1]-PRESS[ip])
             
 
+        if return_dlnp:
+            return kgood,dkgooddT,dkgooddlnp
         return kgood,dkgooddT
 
     ######################################################################################################
@@ -2270,12 +2282,15 @@ class Spectroscopy_0:
         as in get_k.f / get_kg.f: log(p) and T are clamped to the table range (T per pressure level
         if the temperatures depend on pressure, NT<0).
 
-        Returns ip, v, (it1,u1,dudt1), (it2,u2,dudt2), where 1 refers to pressure level ip and 2 to ip+1
+        Returns ip, v, dvdlnp, (it1,u1,dudt1), (it2,u2,dudt2), where 1 refers to pressure level ip and 2 to ip+1,
+        and dvdlnp and dudt are the rates of change of v with ln(press1) and of u with temp1 (zero where clamped)
         """
         PRESS = np.log(self.PRESS)
         p_l = min(max(np.log(press1),PRESS.min()),PRESS.max())
         ip = int(np.clip(np.searchsorted(PRESS,p_l)-1,0,len(PRESS)-2))
         v = (p_l-PRESS[ip])/(PRESS[ip+1]-PRESS[ip])
+        #Rate of change of v with ln(press1) (zero where the pressure is clamped)
+        dvdlnp = 1.0/(PRESS[ip+1]-PRESS[ip]) if p_l == np.log(press1) else 0.0
 
         if self.NT<0:
             TEMPS = (self.TEMP[ip],self.TEMP[ip+1])
@@ -2286,21 +2301,22 @@ class Spectroscopy_0:
         for Tn in TEMPS:
             t1 = min(max(temp1,Tn[0]),Tn[-1])
             it = int(np.clip(np.searchsorted(Tn,t1)-1,0,len(Tn)-2))
-            coeffs.append( (it, (t1-Tn[it])/(Tn[it+1]-Tn[it]), 1./(Tn[it+1]-Tn[it])) )
+            dudt = 1./(Tn[it+1]-Tn[it]) if t1==temp1 else 0.0   #No dependence on temperature where it is clamped
+            coeffs.append( (it, (t1-Tn[it])/(Tn[it+1]-Tn[it]), dudt) )
 
-        return ip,v,coeffs[0],coeffs[1]
+        return ip,v,dvdlnp,coeffs[0],coeffs[1]
 
     ######################################################################################################
 
-    def _ktable_interp_pt(self,press1,temp1,linear=False):
+    def _ktable_interp_pt(self,press1,temp1,linear=False,return_dlnp=False):
         """
         Interpolate the k-tables (self.K) to pressure press1 (atm) and temperature temp1 (K), as in
         get_k.f / get_kg.f: the interpolation is linear in log(k) unless any of the four table corners
         is <= 0 at the first g-ordinate, in which case it is linear in k for all g-ordinates.
 
-        Returns k(NWAVE,NG,NGAS) and dk/dT(NWAVE,NG,NGAS)
+        Returns k(NWAVE,NG,NGAS) and dk/dT(NWAVE,NG,NGAS), and dk/dln(press1)(NWAVE,NG,NGAS) if return_dlnp
         """
-        ip,v,(it1,u1,dudt1),(it2,u2,dudt2) = self._ktable_pt_coeffs(press1,temp1)
+        ip,v,dvdlnp,(it1,u1,dudt1),(it2,u2,dudt2) = self._ktable_pt_coeffs(press1,temp1)
 
         y1 = self.K[:,:,ip,it1,:]
         y4 = self.K[:,:,ip,it1+1,:]
@@ -2320,11 +2336,15 @@ class Spectroscopy_0:
         k = np.where(klog,np.exp(np.where(klog,x,0.0)),x)
         dkdt = np.where(klog,k*dxdt,dxdt)
 
+        if return_dlnp:
+            #Rate of change with ln(pressure)
+            dxdlnp = (((1.0-u2)*Y2 + u2*Y3) - ((1.0-u1)*Y1 + u1*Y4)) * dvdlnp
+            return k,dkdt,np.where(klog,k*dxdlnp,dxdlnp)
         return k,dkdt
 
     ######################################################################################################
 
-    def calc_kg(self,npoints,press,temp,WAVECALC=None,MakePlot=False):
+    def calc_kg(self,npoints,press,temp,WAVECALC=None,MakePlot=False,return_dlnp=False):
         """
         Calculate the k-coefficients at a given pressure and temperature
         looking at pre-tabulated k-tables (assumed to be already stored in this class)
@@ -2344,7 +2364,19 @@ class Spectroscopy_0:
             Minimum wavenumber (cm-1) or wavelength (um)
         @param wavemax: real
             Maximum wavenumber (cm-1) or wavelength (um)
+        @param return_dlnp: bool
+            If True, the rate of change of the k-coefficients with ln(pressure) is also returned (not implemented
+            with WAVECALC)
+
+        Outputs
+        ---------
+
+        k(NWAVE,NG,NPOINTS,NGAS) :: k-coefficients of each gas in each p-T point
+        dkdT(NWAVE,NG,NPOINTS,NGAS) :: Rate of change of the k-coefficients with temperature
+        dkdlnP(NWAVE,NG,NPOINTS,NGAS) :: Rate of change of the k-coefficients with ln(pressure) (only if return_dlnp)
         """
+        if return_dlnp and WAVECALC is not None:
+            raise NotImplementedError('calc_kg :: return_dlnp is not implemented with WAVECALC')
 
         #Interpolating the k-coefficients to the correct pressure and temperature
         #############################################################################
@@ -2353,8 +2385,12 @@ class Spectroscopy_0:
 
         kgood = np.zeros([self.NWAVE,self.NG,npoints,self.NGAS])
         dkgooddT = np.zeros([self.NWAVE,self.NG,npoints,self.NGAS])
+        dkgooddlnp = np.zeros([self.NWAVE,self.NG,npoints,self.NGAS]) if return_dlnp else None
         for ipoint in range(npoints):
-            kgood[:,:,ipoint,:],dkgooddT[:,:,ipoint,:] = self._ktable_interp_pt(press[ipoint],temp[ipoint])
+            if return_dlnp:
+                kgood[:,:,ipoint,:],dkgooddT[:,:,ipoint,:],dkgooddlnp[:,:,ipoint,:] = self._ktable_interp_pt(press[ipoint],temp[ipoint],return_dlnp=True)
+            else:
+                kgood[:,:,ipoint,:],dkgooddT[:,:,ipoint,:] = self._ktable_interp_pt(press[ipoint],temp[ipoint])
 
         #Checking that the calculation wavenumbers coincide with the wavenumbers in the k-tables
         ##########################################################################################
@@ -2397,10 +2433,10 @@ class Spectroscopy_0:
                     dkretdT[i,:,:,:] = dkgooddT[iv,:,:,:]
 
         else:
-
             kret = kgood
             dkretdT = dkgooddT
-
+        if return_dlnp:
+            return kret,dkretdT,dkgooddlnp
         return kret,dkretdT
 
     ######################################################################################################
