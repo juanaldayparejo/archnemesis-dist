@@ -7,6 +7,7 @@ from .ambient_gas_enum                             import AmbientGasEnum        
 from .archnemesis_file_type_enum                   import ArchNemesisFileTypeEnum                 # noqa: F401 :: Unused variable is imported to namespace
 from .atmospheric_profile_format_enum              import AtmosphericProfileFormatEnum            # noqa: F401 :: Unused variable is imported to namespace
 from .atmospheric_profile_type_enum                import AtmosphericProfileTypeEnum              # noqa: F401 :: Unused variable is imported to namespace
+from .doubling_start_layer_enum                    import DoublingStartLayerEnum                  # noqa: F401 :: Unused variable is imported to namespace
 from .emission_type_enum                           import EmissionTypeEnum                        # noqa: F401 :: Unused variable is imported to namespace
 from .gas_enum                                     import GasEnum                                 # noqa: F401 :: Unused variable is imported to namespace
 from .instrument_lineshape_enum                    import InstrumentLineshapeEnum                 # noqa: F401 :: Unused variable is imported to namespace

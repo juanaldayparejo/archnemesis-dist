@@ -21,8 +21,9 @@
 from archnemesis.enum import (
     WaveUnitEnum,
     ScatteringCalculationModeEnum,
-    RayleighScatteringModeEnum,  
-    AerosolPhaseFunctionCalculationModeEnum
+    RayleighScatteringModeEnum,
+    AerosolPhaseFunctionCalculationModeEnum,
+    DoublingStartLayerEnum,
 )
 import numpy as np
 import matplotlib.pyplot as plt
@@ -57,6 +58,7 @@ class Scatter_0:
         ISCAT=ScatteringCalculationModeEnum.THERMAL_EMISSION,
         IRAY=RayleighScatteringModeEnum.NOT_INCLUDED,
         IMIE=AerosolPhaseFunctionCalculationModeEnum.HENYEY_GREENSTEIN,
+        IDOUBLE=DoublingStartLayerEnum.PADE,
         NMU=5, NF=2, NPHI=101, NDUST=0,
         SOL_ANG=0.0, EMISS_ANG=0.0, AZI_ANG=0.0,
         NTHETA=None, THETA=None):
@@ -87,6 +89,10 @@ class Scatter_0:
             (0) Phase function is computed from the associated Henyey-Greenstein parameters stored in G1,G2
             (1) Phase function is computed from the Mie-Theory parameters stored in PHASE
             (3) Phase function is computed from the Legendre Polynomials stored in WLPOL
+        @param IDOUBLE int,
+            Flag indicating how the initial layer of the adding-doubling calculation is computed (only relevant for ISCAT>0):
+            (0) Single-scattering layer of optical depth TAU*2**-(INT(LOG2(TAU))+16), as in NEMESIS
+            (1) Pade approximation of the exact solution of a thin layer (default; faster and more accurate)
         @param NDUST: int,
             Number of aerosol populations included in the atmosphere
         @param NMU: int,
@@ -229,13 +235,15 @@ class Scatter_0:
         self._iscat = None
         self._iray = None
         self._imie = None
-        
+        self._idouble = None
+
         # set property values
         self.ISPACE = ISPACE
         self.ISCAT = ISCAT
         self.IRAY = IRAY
         self.IMIE = IMIE
-    
+        self.IDOUBLE = IDOUBLE
+
     @property
     def ISPACE(self):
         return self._ispace
@@ -267,6 +275,14 @@ class Scatter_0:
     @IMIE.setter
     def IMIE(self, value):
         self._imie = AerosolPhaseFunctionCalculationModeEnum(value)
+
+    @property
+    def IDOUBLE(self):
+        return self._idouble
+
+    @IDOUBLE.setter
+    def IDOUBLE(self, value):
+        self._idouble = DoublingStartLayerEnum(value)
     
     
 
@@ -287,6 +303,8 @@ class Scatter_0:
             'IRAY must be RayleighScatteringMode enum'
         assert isinstance(self.IMIE, AerosolPhaseFunctionCalculationModeEnum), \
             'IMIE must be AerosolPhaseFunctionCalculationMode enum'
+        assert isinstance(self.IDOUBLE, DoublingStartLayerEnum), \
+            'IDOUBLE must be DoublingStartLayerEnum enum'
 
         assert np.issubdtype(type(self.NMU), np.integer) == True , \
             'NMU must be int'
@@ -391,7 +409,12 @@ class Scatter_0:
             dset = h5py_helper.store_data(grp, 'IMIE', int(self.IMIE))
             dset.attrs['title'] = "Aerosol scattering phase function type"
             dset.attrs['type'] = self.IMIE.name.replace('_', ' ').title()
-            
+
+            #Writing the method for the initial layer of the adding-doubling calculation
+            dset = h5py_helper.store_data(grp, 'IDOUBLE', int(self.IDOUBLE))
+            dset.attrs['title'] = "Initial layer of the adding-doubling calculation"
+            dset.attrs['type'] = self.IDOUBLE.name.replace('_', ' ').title()
+
             #Writing some of the scattering calculation parameters
             dset = h5py_helper.store_data(grp, 'NMU', self.NMU)
             dset.attrs['title'] = "Number of polar angles for multiple scattering calculation"
@@ -487,6 +510,7 @@ class Scatter_0:
                 self.ISCAT = h5py_helper.retrieve_data(f, 'Scatter/ISCAT', lambda x:  ScatteringCalculationModeEnum(np.int32(x)))
                 self.IRAY = h5py_helper.retrieve_data(f, 'Scatter/IRAY', lambda x:  RayleighScatteringModeEnum(np.int32(x)))
                 self.IMIE = h5py_helper.retrieve_data(f, 'Scatter/IMIE', lambda x:  AerosolPhaseFunctionCalculationModeEnum(np.int32(x)))
+                self.IDOUBLE = h5py_helper.retrieve_data(f, 'Scatter/IDOUBLE', lambda x:  DoublingStartLayerEnum(np.int32(x)), default=DoublingStartLayerEnum.PADE)
                 self.NMU = h5py_helper.retrieve_data(f, 'Scatter/NMU', np.int32)
                 self.NF = h5py_helper.retrieve_data(f, 'Scatter/NF', np.int32)
                 self.NPHI = h5py_helper.retrieve_data(f, 'Scatter/NPHI', np.int32)
