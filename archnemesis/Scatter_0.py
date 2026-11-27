@@ -1237,6 +1237,25 @@ class Scatter_0:
     
     ###########################################################################################################################
 
+    def allocate_phase_arrays(self):
+        """
+        Allocate (with zeros) the arrays of the phase function representation selected by IMIE if they are not
+        defined yet: F, G1, G2 (NWAVE,NDUST) for IMIE=0, PHASE (NWAVE,NTHETA,NDUST) for IMIE=1 and
+        WLPOL (NWAVE,NLPOL,NDUST) for IMIE=2
+        """
+        if self.IMIE == AerosolPhaseFunctionCalculationModeEnum.HENYEY_GREENSTEIN:
+            for name in ('F', 'G1', 'G2'):
+                if getattr(self, name) is None:
+                    setattr(self, name, np.zeros((self.NWAVE, self.NDUST)))
+        elif self.IMIE == AerosolPhaseFunctionCalculationModeEnum.MIE_THEORY:
+            if self.PHASE is None:
+                self.PHASE = np.zeros((self.NWAVE, self.NTHETA, self.NDUST))
+        elif self.IMIE == AerosolPhaseFunctionCalculationModeEnum.LEGENDRE_POLYNOMIALS:
+            if self.WLPOL is None:
+                self.WLPOL = np.zeros((self.NWAVE, self.NLPOL, self.NDUST))
+
+    ###########################################################################################################################
+
     def makephase(self, idust, iscat, pars, rs=None):
         """
         Function to calculate the extinction coefficient, single scattering albedo and phase functions
@@ -1346,7 +1365,7 @@ class Scatter_0:
         
         #Normalising the phase function to 1
         phas /= 4. * np.pi
-        phas[iord,:] = phas[:,:]
+        phas[iord,:] = phas.copy()      #(phas[iord,:] = phas overlaps and scrambles the rows for a wavenumber grid)
         
         #Checking that the normalisation is correct (should be 1)    
         total = 2 * np.pi * trapezoid(phas, -np.cos(self.THETA/180.*np.pi),axis=1)
@@ -1369,6 +1388,7 @@ class Scatter_0:
             #Fitting a double HG function to the phase function
             #subfithgm requires the phase function normalised at 4pi
             f, g1, g2, rms = subfithgm(thetax, phas*4.*np.pi)
+            self.allocate_phase_arrays()
             
             self.F[:,idust] = f[:]
             self.G1[:,idust] = g1[:]
@@ -1381,11 +1401,13 @@ class Scatter_0:
             for it in range(self.NTHETA):
                 iss = np.where(thetax==self.THETA[it])[0][0]
                 phas2[:,it] = phas[:,iss]
-            
+
+            self.allocate_phase_arrays()
             self.PHASE[:,:,idust] = phas2[:,:]
-            
+
         elif self.IMIE==2: #Phase function defined with the weights of Legendre polynomials
-            
+
+            self.allocate_phase_arrays()
             for iwave in range(self.NWAVE):
                 self.WLPOL[iwave,:,idust], stats = L.legfit(np.cos(thetax/180.*np.pi),phas[iwave,:],self.NLPOL-1,full=True)
                 
@@ -2173,9 +2195,14 @@ def henyey(alpha, f, g1, g2):
 @njit(fastmath=True)
 def kk_new_sub(vi, k, vm, nm):
     '''
-    Calculates real part of refractive index, given a wavelength grid, 
+    Calculates real part of refractive index, given a wavelength grid,
     imaginary refractive index on this grid, and the real refractive
     index at a reference wavelength.
+
+    The grid must be in wavelength. NEMESIS kk_new_sub.f uses the same expression on a wavenumber grid with
+    nm + 2/pi*sum: changing the variable from wavenumber to wavelength changes the sign of the integral (the extra
+    term that appears is independent of the wavelength and cancels with the reference). Applied on a wavenumber
+    grid, this function gives the variation of n with the opposite sign.
     '''
     
     npoints = len(vi)

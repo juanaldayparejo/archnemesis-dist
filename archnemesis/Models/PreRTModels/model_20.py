@@ -247,7 +247,7 @@ class Model20(PreRTModelBase):
         pknee = float(s[0])
         ptrop = float(s[1])
         varparam[0] = pknee
-        varparam[0] = ptrop
+        varparam[1] = ptrop
 
         #Reading deep abundance
         s = f.readline().split()

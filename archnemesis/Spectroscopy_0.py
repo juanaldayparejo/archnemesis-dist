@@ -1751,7 +1751,7 @@ class Spectroscopy_0:
             if it1 >= len(Tn)-1:
                 it1 = len(Tn)-2
             u1 = (t1-Tn[it1])/(Tn[it1+1]-Tn[it1])
-            du1dt = 1./(Tn[it1+1]-Tn[it1])
+            du1dt = 1./(Tn[it1+1]-Tn[it1]) if t1 == t_l else 0.0   #No dependence on temperature where it is clamped
             
             it2 = np.searchsorted(Tn2, t2) - 1
             if it2 < 0:
@@ -1759,7 +1759,7 @@ class Spectroscopy_0:
             if it2 >= len(Tn2)-1:
                 it2 = len(Tn2)-2
             u2 = (t2-Tn2[it2])/(Tn2[it2+1]-Tn2[it2])
-            du2dt = 1./(Tn2[it2+1]-Tn2[it2])
+            du2dt = 1./(Tn2[it2+1]-Tn2[it2]) if t2 == t_l else 0.0
             
             klo1 = np.zeros((self.NWAVE,self.NGAS))
             klo2 = np.zeros((self.NWAVE,self.NGAS))

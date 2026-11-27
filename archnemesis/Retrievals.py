@@ -148,11 +148,11 @@ def retrieval_nemesis(
         Retrieval.edit_SA(Variables.SA)
         Retrieval.edit_XA(Variables.XA)
         
-        Retrieval.edit_KK(np.full((Retrieval.NY, Retrieval.NX), fill_value=np.nan))
-        Retrieval.DD = np.full((Retrieval.NX, Retrieval.NY), fill_value=np.nan)
-        Retrieval.AA = np.full((Retrieval.NX, Retrieval.NX), fill_value=np.nan)
-        Retrieval.SM = np.full((Retrieval.NX, Retrieval.NX), fill_value=np.nan)
-        Retrieval.SN = np.full((Retrieval.NX, Retrieval.NX), fill_value=np.nan)
+        Retrieval.edit_KK(np.zeros((Retrieval.NY, Retrieval.NX)))
+        Retrieval.DD = np.zeros((Retrieval.NX, Retrieval.NY))
+        Retrieval.AA = np.zeros((Retrieval.NX, Retrieval.NX))
+        Retrieval.SM = np.zeros((Retrieval.NX, Retrieval.NX))
+        Retrieval.SN = np.zeros((Retrieval.NX, Retrieval.NX))
         Retrieval.ST = np.array(Variables.SA, copy=True) # errors stay as a priori for NITER < 0, as in Fortran
         
         if Measurement.SPECMOD is not None:

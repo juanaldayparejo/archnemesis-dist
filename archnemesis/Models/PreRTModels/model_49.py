@@ -124,7 +124,7 @@ class Model49(PreRTModelBase):
 
         xmap = np.zeros([1,npar,atm.NP])
 
-        xmap[0,ipar,:] = xref[:]
+        xmap[0,ipar,:] = x1[:]
 
         return atm,xmap
 

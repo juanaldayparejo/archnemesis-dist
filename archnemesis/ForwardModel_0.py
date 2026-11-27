@@ -4744,11 +4744,10 @@ class ForwardModel_0:
         #Calculating the volume mixing ratios of each species in each layer
         q = np.transpose(Layer.PP.T / Layer.PRESS) #(NLAY,NVMR)
         
-        #Calculating index of some specific species
+        #Calculating index of the species with additional continua (CO2-CO2, N2-N2, N2-H2); the pairs in the
+        #CIA table (including those of He and CH4) are found from CIA.IPAIRG1/IPAIRG2 below
         ico2 = -1
         ih2 = -1
-        #ihe = -1
-        #ich4 = -1
         in2 = -1
         for i in range(Atmosphere.NVMR):
 
@@ -4756,15 +4755,8 @@ class ForwardModel_0:
                 if((Atmosphere.ISO[i]==0) or (Atmosphere.ISO[i]==1)):
                     ih2 = i
 
-            if Atmosphere.ID[i]==ans.enum.GasEnum.He:
-                pass#ihe = i
-
             if Atmosphere.ID[i]==ans.enum.GasEnum.N2:
                 in2 = i
-
-            if Atmosphere.ID[i]==ans.enum.GasEnum.CH4:
-                if((Atmosphere.ISO[i]==0) or (Atmosphere.ISO[i]==1)):
-                    pass#ich4 = i
 
             if Atmosphere.ID[i]==ans.enum.GasEnum.CO2:
                 if((Atmosphere.ISO[i]==0) or (Atmosphere.ISO[i]==1)):
@@ -4799,10 +4791,12 @@ class ForwardModel_0:
             temp1 = Layer.TEMP[ilay]
             it = np.argmin(np.abs(CIA.TEMP-temp1))
             #temp0 = CIA.TEMP[it]
+            tclamped = False   #Temperature outside the table (set to the edge, so the opacity does not depend on it)
 
             if CIA.TEMP[it]>=temp1:
                 ithi = it
                 if it==0:
+                    tclamped = temp1 < CIA.TEMP[it]
                     temp1 = CIA.TEMP[it]
                     itl = 0
                     ithi = 1
@@ -4812,6 +4806,7 @@ class ForwardModel_0:
             elif CIA.TEMP[it]<temp1:
                 itl = it
                 if it==CIA.NT-1:
+                    tclamped = True
                     temp1 = CIA.TEMP[it]
                     ithi = CIA.NT - 1
                     itl = CIA.NT - 2
@@ -4853,7 +4848,7 @@ class ForwardModel_0:
             # Interpolation factors for temperature
             fhl_temp = (temp1 - CIA.TEMP[itl]) / (CIA.TEMP[ithi] - CIA.TEMP[itl])
             fhh_temp = (CIA.TEMP[ithi] - temp1) / (CIA.TEMP[ithi] - CIA.TEMP[itl])
-            dfhldT = 1.0 / (CIA.TEMP[ithi] - CIA.TEMP[itl])
+            dfhldT = 0.0 if tclamped else 1.0 / (CIA.TEMP[ithi] - CIA.TEMP[itl])
             #dfhhdT = -1.0 / (CIA.TEMP[ithi] - CIA.TEMP[itl])
 
             # Interpolation factors for para fraction
@@ -4874,7 +4869,7 @@ class ForwardModel_0:
 
             kt = ktlo * fhh_frac + kthi * fhl_frac
             # Derivative with respect to temperature
-            dktdT = (kthi - ktlo) * dfhldT
+            dktdT = ((kthiplo - ktloplo) * fhh_frac + (kthiphi - ktlophi) * fhl_frac) * dfhldT
 
             # Derivative with respect to fraction
             #dktdF = (kthi - ktlo) * dfhldF + (ktlophi - ktloplo) * dfhhdF
@@ -4924,7 +4919,7 @@ class ForwardModel_0:
                                 
                                 dtau_cia_layer[:,ilay,igas1] = dtau_cia_layer[:,ilay,igas1] + q[ilay,igas2] * k_cia[:]
                                 dtau_cia_layer[:,ilay,igas2] = dtau_cia_layer[:,ilay,igas2] + q[ilay,igas1] * k_cia[:]
-                                dtau_cia_layer[:,ilay,Atmosphere.NVMR-2] = dtau_cia_layer[:,ilay,Atmosphere.NVMR-2] + dkdT_cia[:] * q[ilay,igas1] * q[ilay,igas2]
+                                dtau_cia_layer[:,ilay,Atmosphere.NVMR] = dtau_cia_layer[:,ilay,Atmosphere.NVMR] + dkdT_cia[:] * q[ilay,igas1] * q[ilay,igas2]
                                 
                         else:
                             
@@ -4933,7 +4928,7 @@ class ForwardModel_0:
                             
                             dtau_cia_layer[:,ilay,igas1] = dtau_cia_layer[:,ilay,igas1] + q[ilay,igas2] * k_cia[:]
                             dtau_cia_layer[:,ilay,igas2] = dtau_cia_layer[:,ilay,igas2] + q[ilay,igas1] * k_cia[:]
-                            dtau_cia_layer[:,ilay,Atmosphere.NVMR-2] = dtau_cia_layer[:,ilay,Atmosphere.NVMR-2] + dkdT_cia[:] * q[ilay,igas1] * q[ilay,igas2]
+                            dtau_cia_layer[:,ilay,Atmosphere.NVMR] = dtau_cia_layer[:,ilay,Atmosphere.NVMR] + dkdT_cia[:] * q[ilay,igas1] * q[ilay,igas2]
                             
             #Look up CO2-CO2 CIA coefficients (external)
             if ico2!=-1:

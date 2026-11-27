@@ -130,24 +130,24 @@ class Model3(PreRTModelBase):
         xmap = np.zeros((1,atm.NP))
         
         if atm_profile_type == AtmosphericProfileTypeEnum.GAS_VOLUME_MIXING_RATIO:
-            xmap[0,:] = atm.VMR[:, atm_profile_idx]
             atm.VMR[:, atm_profile_idx] *= scf
+            xmap[0,:] = atm.VMR[:, atm_profile_idx]
         
         elif atm_profile_type == AtmosphericProfileTypeEnum.TEMPERATURE:
-            xmap[0,:] = atm.T
             atm.T *= scf
+            xmap[0,:] = atm.T
         
         elif atm_profile_type == AtmosphericProfileTypeEnum.AEROSOL_DENSITY:
-            xmap[0,:] = atm.DUST[:, atm_profile_idx]
             atm.DUST[:, atm_profile_idx] *= scf
+            xmap[0,:] = atm.DUST[:, atm_profile_idx]
         
         elif atm_profile_type == AtmosphericProfileTypeEnum.PARA_H2_FRACTION:
-            xmap[0,:] = atm.PARAH2
             atm.PARAH2 *= scf
+            xmap[0,:] = atm.PARAH2
         
         elif atm_profile_type == AtmosphericProfileTypeEnum.FRACTIONAL_CLOUD_COVERAGE:
-            xmap[0,:] = atm.FRAC
             atm.FRAC *= scf
+            xmap[0,:] = atm.FRAC
         
         else:
             raise ValueError(f'{cls.__name__} id {cls.id} has unknown atmospheric profile type {atm_profile_type}')
