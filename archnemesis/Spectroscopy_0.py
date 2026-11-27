@@ -20,6 +20,7 @@
 
 import os
 import os.path
+import hashlib
 from typing import NamedTuple
 
 import numpy as np
@@ -84,6 +85,32 @@ class MolLineDataParams(NamedTuple):
     include_continuum : bool = True
     include_lines : bool = True
     use_cache : bool = True
+
+
+# Cache of the look-up tables read by Spectroscopy_0.read_tables(), shared by all the Spectroscopy objects of
+# this process. Forward models work on deep copies of the reference Spectroscopy class and read the tables on
+# every call, so without the cache the same tables are read again for every forward model.
+# Key: table type, each table's path, modification time and size, and the wavelengths read. The arrays are made
+# read-only, so that nothing can modify the shared copy (Spectroscopy.K must be replaced with edit_K, not modified in
+# place). Set TABLE_CACHE_ENABLED = False to read the tables every time (e.g. to save memory).
+TABLE_CACHE_ENABLED = True
+_TABLE_CACHE = {}
+_TABLE_CACHE_MAXSIZE = 8
+
+
+def _table_cache_key(ilbl, locations, wave):
+    files = []
+    for loc in locations:
+        st = os.stat(archnemesis_resolve_path(loc))
+        files.append((str(loc), st.st_mtime_ns, st.st_size))
+    return (int(ilbl), tuple(files), hashlib.sha1(np.ascontiguousarray(wave, dtype=float).tobytes()).hexdigest())
+
+
+def clear_table_cache():
+    """
+    Empty the cache of look-up tables used by Spectroscopy_0.read_tables()
+    """
+    _TABLE_CACHE.clear()
 
 
 class Spectroscopy_0:
@@ -474,7 +501,8 @@ class Spectroscopy_0:
         @param K_array: 5D array (NWAVE,NG,NP,NT,NGAS) or 4D array (NWAVE,NP,NT,NGAS)
             K-coefficients or absorption cross sections
         """
-        K_array = np.array(K_array)
+        if not (isinstance(K_array, np.ndarray) and not K_array.flags.writeable):
+            K_array = np.array(K_array)   #the cached (read-only) tables are used without copying them
 
         if self.ILBL==SpectralCalculationModeEnum.K_TABLES: #K-tables
             assert K_array.shape == (self.NWAVE, self.NG, self.NP, self.NT, self.NGAS),\
@@ -1502,6 +1530,14 @@ class Spectroscopy_0:
 
         if self.ONLINE==False:
             #Tables must be read and stored on memory
+
+            #Using the tables already read by this process, if the same tables and wavelengths were requested before
+            key = _table_cache_key(self.ILBL, self.LOCATION[:self.NGAS], self.WAVE)   #the tables read are the first NGAS
+            if TABLE_CACHE_ENABLED and key in _TABLE_CACHE:
+                _lgr.info('Using look-up tables already read by this process')
+                self.edit_K(_TABLE_CACHE[key])
+                return
+
             if self.ILBL==SpectralCalculationModeEnum.K_TABLES: #K-tables
 
                 kstore = np.zeros([self.NWAVE,self.NG,self.NP,self.NT,self.NGAS])
@@ -1522,6 +1558,12 @@ class Spectroscopy_0:
 
             else:
                 raise ValueError('error in Spectroscopy :: ILBL must be either 0 (K-tables) or 2 (LBL-tables)')
+
+            if TABLE_CACHE_ENABLED:
+                if len(_TABLE_CACHE) >= _TABLE_CACHE_MAXSIZE:
+                    _TABLE_CACHE.pop(next(iter(_TABLE_CACHE)))   #removing the oldest entry
+                self.K.setflags(write=False)
+                _TABLE_CACHE[key] = self.K
 
     ######################################################################################################
     def optimise_tables(self, Measurement, IGEOM=0, apply_doppler=True):

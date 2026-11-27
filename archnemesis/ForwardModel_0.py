@@ -4011,7 +4011,7 @@ class ForwardModel_0:
 
                 #Combining the k-distributions of the different gases in each self.LayerX, as well as their gradients
                 if return_grad:
-                    k_layer,dk_layer = k_overlapg(self.SpectroscopyX.DELG,k_gas,dkgasdT,f_gas)
+                    k_layer,dk_layer = k_overlapg_fast(self.SpectroscopyX.DELG,k_gas,dkgasdT,f_gas)
                     
                     #Calculating the gradients of each self.LayerX and for each gas
                     for i in range(self.SpectroscopyX.NGAS):
@@ -4020,7 +4020,7 @@ class ForwardModel_0:
 
                     dTAUGAS[:,:,self.AtmosphereX.NVMR,:] = dk_layer[:,:,:,self.SpectroscopyX.NGAS] #dTAU/dT
                 else:
-                    k_layer = k_overlap(self.SpectroscopyX.DELG,k_gas,f_gas)
+                    k_layer = k_overlap_fast(self.SpectroscopyX.DELG,k_gas,f_gas)
                     
                 #Calculating the opacity of each self.LayerX
                 TAUGAS = k_layer #(NWAVE,NG,NLAY)
@@ -5227,7 +5227,7 @@ class ForwardModel_0:
                 f_gas[i,:] = self.LayerX.AMOUNT[:,IGAS[0]] * SQ_CM_TO_SQ_METER  #Vertical column density of the radiatively active gases in cm-2
 
             #Combining the k-distributions of the different gases in each layer
-            k_layer,dk_layer = k_overlapg(self.SpectroscopyX.DELG,k_gas,dkgasdT,f_gas)
+            k_layer,dk_layer = k_overlapg_fast(self.SpectroscopyX.DELG,k_gas,dkgasdT,f_gas)
 
             #Calculating the opacity of each layer
             TAUGAS = k_layer #(NWAVE,NG,NLAY)
@@ -6817,3 +6817,395 @@ def calc_singlescatt_plane_spectrum(ISPACE,WAVE,TAUTOT_VERT,TEMP,OMEGA,PHASE,TSU
 
 
 
+
+
+###############################################################################################
+# Faster gas overlap (random overlap with resort-rebin), giving the same results as k_overlap
+# and k_overlapg.
+#
+# When the running k-distribution x and the next gas's y are "separated" (x_i + y_last <= x_{i+1} + y_0
+# for all i, both ascending), the NG*NG sums x_i + y_j are already in ascending order i*NG + j, so the
+# sort in rank is known and the rebinning is a fixed linear map: out_k = sum_i x_i A_ik + sum_j y_j B_jk.
+# The same holds with the roles of x and y exchanged. A and B are rank's own coefficients for that order.
+# The gradients go through the same map, as in rankg. Merges that are not separated use rank/rankg as before.
+###############################################################################################
+
+@jit(nopython=True)
+def _rank_coeffs(weight, del_g):
+    """
+    Coefficients C(NG,NLOOP) of rank(weight, cont, del_g) = C @ cont, for cont already in ascending order
+    """
+    ng = len(del_g)
+    nloop = len(weight)
+    g_ord = np.zeros(ng+1)
+    g_ord[1:] = np.cumsum(del_g)
+    g_ord[ng] = 1
+    gdist = np.cumsum(weight)
+    C = np.zeros((ng, nloop))
+    ig = 0
+    sum1 = 0.0
+    for iloop in range(nloop):
+        if ig >= ng:    #all the bins are complete
+            break
+        if gdist[iloop] < g_ord[ig+1] and ig < ng:
+            C[ig, iloop] += weight[iloop]
+            sum1 = sum1 + weight[iloop]
+        else:
+            frac = (g_ord[ig+1] - gdist[iloop-1])/(gdist[iloop] - gdist[iloop-1])
+            C[ig, iloop] += frac*weight[iloop]
+            sum1 = sum1 + frac*weight[iloop]
+            C[ig, :] = C[ig, :]/sum1
+            ig = ig + 1
+            if ig < ng:
+                sum1 = (1.0-frac)*weight[iloop]
+                C[ig, iloop] = (1.0-frac)*weight[iloop]
+    if ig == ng-1:
+        C[ig, :] = C[ig, :]/sum1
+    return C
+
+
+_OVERLAP_MAPS = {}
+
+def _overlap_maps(del_g):
+    """
+    A(NG,NG) and B(NG,NG) of the separated merges for the g-ordinate widths del_g (cached)
+    """
+    del_g = np.asarray(del_g)
+    key = (str(del_g.dtype), tuple(del_g.tolist()))
+    if key not in _OVERLAP_MAPS:
+        ng = len(del_g)
+        weight = np.zeros(ng*ng)
+        for ig in range(ng):
+            for jg in range(ng):
+                weight[ig*ng+jg] = del_g[ig]*del_g[jg]
+        C = _rank_coeffs(weight, del_g).reshape(ng, ng, ng)   #(k, i, j)
+        _OVERLAP_MAPS[key] = (np.ascontiguousarray(C.sum(2).T), np.ascontiguousarray(C.sum(1).T))
+    return _OVERLAP_MAPS[key]
+
+
+@jit(nopython=True)
+def _separation(x, y):
+    """
+    0 if the merge of x and y is not separated, 1 if the sums are in order i*NG+j, 2 if in order j*NG+i
+    """
+    ng = len(x)
+    sep_i = True
+    sep_j = True
+    for i in range(ng-1):
+        if x[i] > x[i+1] or y[i] > y[i+1]:
+            return 0
+        if x[i] + y[ng-1] > x[i+1] + y[0]:
+            sep_i = False
+        if y[i] + x[ng-1] > y[i+1] + x[0]:
+            sep_j = False
+    if sep_i:
+        return 1
+    if sep_j:
+        return 2
+    return 0
+
+
+@jit(nopython=True)
+def _merge_runs(x, y):
+    """
+    Order of the NG*NG sums x_i + y_j (index i*NG+j) when y is ascending: each i gives an ascending run,
+    so the sort is a bottom-up merge of the runs (stable) instead of a general sort
+    """
+    ng = len(x)
+    n = ng*ng
+    va = np.empty(n)
+    ia = np.empty(n, dtype=np.int64)
+    for i in range(ng):
+        for j in range(ng):
+            va[i*ng+j] = x[i] + y[j]
+            ia[i*ng+j] = i*ng+j
+    vb = np.empty(n)
+    ib = np.empty(n, dtype=np.int64)
+    width = ng
+    while width < n:
+        for lo in range(0, n, 2*width):
+            mid = min(lo+width, n)
+            hi = min(lo+2*width, n)
+            i, j, o = lo, mid, lo
+            while i < mid and j < hi:
+                if va[j] < va[i]:
+                    vb[o] = va[j]; ib[o] = ia[j]; j += 1
+                else:
+                    vb[o] = va[i]; ib[o] = ia[i]; i += 1
+                o += 1
+            while i < mid:
+                vb[o] = va[i]; ib[o] = ia[i]; i += 1; o += 1
+            while j < hi:
+                vb[o] = va[j]; ib[o] = ia[j]; j += 1; o += 1
+        va, vb = vb, va
+        ia, ib = ib, ia
+        width *= 2
+    return va, ia
+
+
+@jit(nopython=True)
+def _rank_sorted(cont, weight, del_g, grad, n):
+    """
+    The rebinning loop of rank/rankg for samples already sorted (cont ascending, with their weights and gradients)
+    """
+    ng = len(del_g)
+    nloop = len(cont)
+    g_ord = np.zeros(ng+1)
+    g_ord[1:] = np.cumsum(del_g)
+    g_ord[ng] = 1
+    gdist = np.cumsum(weight)
+    k_g = np.zeros(ng)
+    dkdq = np.zeros((ng, grad.shape[1]))
+    ig = 0
+    sum1 = 0.0
+    for iloop in range(nloop):
+        if ig >= ng:    #all the bins are complete
+            break
+        cw = cont[iloop]*weight[iloop]
+        if gdist[iloop] < g_ord[ig+1] and ig < ng:
+            k_g[ig] = k_g[ig] + cw
+            for p in range(n):
+                dkdq[ig,p] += grad[iloop,p]*weight[iloop]
+            sum1 = sum1 + weight[iloop]
+        else:
+            frac = (g_ord[ig+1] - gdist[iloop-1])/(gdist[iloop] - gdist[iloop-1])
+            k_g[ig] = k_g[ig] + frac*cw
+            for p in range(n):
+                dkdq[ig,p] += frac*grad[iloop,p]*weight[iloop]
+            sum1 = sum1 + frac*weight[iloop]
+            k_g[ig] = k_g[ig]/sum1
+            for p in range(n):
+                dkdq[ig,p] = dkdq[ig,p]/sum1
+            ig = ig + 1
+            if ig < ng:
+                sum1 = (1.0-frac)*weight[iloop]
+                k_g[ig] = (1.0-frac)*cw
+                for p in range(n):
+                    dkdq[ig,p] = (1.0-frac)*grad[iloop,p]*weight[iloop]
+    if ig == ng-1:
+        k_g[ig] = k_g[ig]/sum1
+        for p in range(n):
+            dkdq[ig,p] = dkdq[ig,p]/sum1
+    return k_g, dkdq
+
+
+@jit(nopython=True)
+def _is_ascending(y):
+    for j in range(len(y)-1):
+        if y[j] > y[j+1]:
+            return False
+    return True
+
+
+@jit(nopython=True)
+def _k_overlap_fast(del_g, k_w_g_l_gas, amount_layer, A, B):
+    """
+    As k_overlap
+    """
+    NWAVE, NG, NLAYER, NGAS = k_w_g_l_gas.shape
+    tau_w_g_l = np.zeros((NWAVE, NG, NLAYER))
+    if NGAS == 1:
+        for iwave in range(NWAVE):
+            for ig in range(NG):
+                for ilayer in range(NLAYER):
+                    tau_w_g_l[iwave,ig,ilayer] = k_w_g_l_gas[iwave,ig,ilayer,0]*amount_layer[0,ilayer]
+        return tau_w_g_l
+    random_weight = np.zeros(NG*NG)
+    for ig in range(NG):
+        for jg in range(NG):
+            random_weight[ig*NG+jg] = del_g[ig]*del_g[jg]
+    random_tau = np.zeros(NG*NG)
+    y = np.zeros(NG)
+    for iwave in range(NWAVE):
+        for ilayer in range(NLAYER):
+            tau_g = np.zeros(NG)
+            for igas in range(NGAS-1):
+                for g in range(NG):
+                    y[g] = k_w_g_l_gas[iwave,g,ilayer,igas+1]*amount_layer[igas+1,ilayer]
+                if igas == 0:
+                    x = np.zeros(NG)
+                    for g in range(NG):
+                        x[g] = k_w_g_l_gas[iwave,g,ilayer,0]*amount_layer[0,ilayer]
+                    if x[NG-1] <= 0:      #opacity due to first gas negligible
+                        tau_g = y.copy()
+                        continue
+                    if y[NG-1] <= 0:      #opacity due to second gas negligible
+                        tau_g = x
+                        continue
+                else:
+                    if y[NG-1] <= 0:      #opacity due to next gas negligible
+                        continue
+                    if tau_g[NG-1] <= 0:  #opacity due to previous gases negligible
+                        tau_g = y.copy()
+                        continue
+                    x = tau_g
+                sep = _separation(x, y)
+                if sep == 0 and _is_ascending(y):
+                    cont, idx = _merge_runs(x, y)
+                    tau_g, dummy = _rank_sorted(cont, random_weight[idx], del_g, np.zeros((NG*NG,1)), 0)
+                elif sep == 0:
+                    for ig in range(NG):
+                        for jg in range(NG):
+                            random_tau[ig*NG+jg] = x[ig] + y[jg]
+                    tau_g = rank(random_weight.copy(), random_tau.copy(), del_g)
+                else:
+                    if sep == 2:
+                        x, y = y.copy(), x.copy()
+                    out = np.zeros(NG)
+                    for k in range(NG):
+                        s = 0.0
+                        for i in range(NG):
+                            s += x[i]*A[i,k] + y[i]*B[i,k]
+                        out[k] = s
+                    tau_g = out
+            tau_w_g_l[iwave,:,ilayer] = tau_g
+    return tau_w_g_l
+
+
+
+@jit(nopython=True)
+def _k_overlapg_fast(del_g, k_w_g_l_gas, dkdp_w_g_l_gas, amount_layer, A, B):
+    """
+    As k_overlapg (same bookkeeping of the gradients: columns 0..NGAS-1 with respect to the amount of each gas), for
+    NPAR parameters of the k-coefficients at once (dkdp_w_g_l_gas(NWAVE,NG,NLAYER,NGAS,NPAR), e.g. temperature and
+    ln(pressure)): the derivatives with respect to the parameters are in the NPAR columns after the last gas merged
+    so far, and in columns NGAS..NGAS+NPAR-1 of the output. The merges and rankings are done once for all of them.
+    """
+    NWAVE, NG, NLAYER, NGAS = k_w_g_l_gas.shape
+    NPAR = dkdp_w_g_l_gas.shape[4]
+    NCOL = NGAS + NPAR
+    tau_w_g_l = np.zeros((NWAVE, NG, NLAYER))
+    dk_w_g_l_param = np.zeros((NWAVE, NG, NLAYER, NCOL))
+    if NGAS == 1:
+        for iwave in range(NWAVE):
+            for ig in range(NG):
+                for ilayer in range(NLAYER):
+                    tau_w_g_l[iwave,ig,ilayer] = k_w_g_l_gas[iwave,ig,ilayer,0]*amount_layer[0,ilayer]
+                    dk_w_g_l_param[iwave,ig,ilayer,0] = k_w_g_l_gas[iwave,ig,ilayer,0]
+                    for ip in range(NPAR):
+                        dk_w_g_l_param[iwave,ig,ilayer,1+ip] = dkdp_w_g_l_gas[iwave,ig,ilayer,0,ip]*amount_layer[0,ilayer]
+        return tau_w_g_l, dk_w_g_l_param
+    random_weight = np.zeros(NG*NG)
+    for ig in range(NG):
+        for jg in range(NG):
+            random_weight[ig*NG+jg] = del_g[ig]*del_g[jg]
+    random_tau = np.zeros(NG*NG)
+    random_grad = np.zeros((NG*NG, NCOL))
+    y = np.zeros(NG)
+    for iwave in range(NWAVE):
+        for ilayer in range(NLAYER):
+            amount = amount_layer[:,ilayer]
+            tau_g = np.zeros(NG)
+            dk_g_param = np.zeros((NG, NCOL))
+            for igas in range(NGAS-1):
+                for g in range(NG):
+                    y[g] = k_w_g_l_gas[iwave,g,ilayer,igas+1]*amount[igas+1]
+                #Gradients of the two k-distributions being merged (the sum of a pair has gradient gx_i + gy_j)
+                gx = np.zeros((NG, NCOL))
+                gy = np.zeros((NG, NCOL))
+                if igas == 0:
+                    x = np.zeros(NG)
+                    for g in range(NG):
+                        x[g] = k_w_g_l_gas[iwave,g,ilayer,0]*amount[0]
+                    if x[NG-1] <= 0:      #opacity due to first gas negligible
+                        tau_g = y.copy()
+                        for g in range(NG):
+                            dk_g_param[g,1] = k_w_g_l_gas[iwave,g,ilayer,1]
+                            for ip in range(NPAR):
+                                dk_g_param[g,2+ip] = dkdp_w_g_l_gas[iwave,g,ilayer,1,ip]*amount[1]
+                        continue
+                    if y[NG-1] <= 0:      #opacity due to second gas negligible
+                        tau_g = x
+                        for g in range(NG):
+                            dk_g_param[g,0] = k_w_g_l_gas[iwave,g,ilayer,0]
+                            for ip in range(NPAR):
+                                dk_g_param[g,2+ip] = dkdp_w_g_l_gas[iwave,g,ilayer,0,ip]*amount[0]
+                        continue
+                    for g in range(NG):
+                        gx[g,0] = k_w_g_l_gas[iwave,g,ilayer,0]
+                        gy[g,1] = k_w_g_l_gas[iwave,g,ilayer,1]
+                        for ip in range(NPAR):
+                            gx[g,2+ip] = dkdp_w_g_l_gas[iwave,g,ilayer,0,ip]*amount[0]
+                            gy[g,2+ip] = dkdp_w_g_l_gas[iwave,g,ilayer,1,ip]*amount[1]
+                else:
+                    if y[NG-1] <= 0:      #opacity due to next gas negligible: parameter columns move one along
+                        for g in range(NG):
+                            for ip in range(NPAR-1, -1, -1):
+                                dk_g_param[g,igas+2+ip] = dk_g_param[g,igas+1+ip]
+                            dk_g_param[g,igas+1] = 0.0
+                        continue
+                    if tau_g[NG-1] <= 0:  #opacity due to previous gases negligible
+                        tau_g = y.copy()
+                        for g in range(NG):
+                            dk_g_param[g,igas+1] = k_w_g_l_gas[iwave,g,ilayer,igas+1]
+                            for ip in range(NPAR):
+                                dk_g_param[g,igas+2+ip] = dkdp_w_g_l_gas[iwave,g,ilayer,igas+1,ip]*amount[igas+1]
+                        continue
+                    x = tau_g
+                    for g in range(NG):
+                        for p in range(igas+1):
+                            gx[g,p] = dk_g_param[g,p]
+                        gy[g,igas+1] = k_w_g_l_gas[iwave,g,ilayer,igas+1]
+                        for ip in range(NPAR):
+                            gx[g,igas+2+ip] = dk_g_param[g,igas+1+ip]
+                            gy[g,igas+2+ip] = dkdp_w_g_l_gas[iwave,g,ilayer,igas+1,ip]*amount[igas+1]
+                n = igas + 2 + NPAR
+                sep = _separation(x, y)
+                if sep == 0 and _is_ascending(y):
+                    cont, idx = _merge_runs(x, y)
+                    gsorted = np.zeros((NG*NG, NCOL))
+                    for s_ in range(NG*NG):
+                        ii = idx[s_] // NG
+                        jj = idx[s_] - ii*NG
+                        for p in range(n):
+                            gsorted[s_,p] = gx[ii,p] + gy[jj,p]
+                    tau_g, dk_g_param = _rank_sorted(cont, random_weight[idx], del_g, gsorted, n)
+                elif sep == 0:
+                    for ig in range(NG):
+                        for jg in range(NG):
+                            random_tau[ig*NG+jg] = x[ig] + y[jg]
+                            for p in range(NCOL):
+                                random_grad[ig*NG+jg,p] = gx[ig,p] + gy[jg,p]
+                    tau_g, dk_new = rankg(random_weight.copy(), random_tau.copy(), del_g, random_grad.copy(), n)
+                    dk_g_param = dk_new
+                else:
+                    if sep == 2:
+                        x, y = y.copy(), x.copy()
+                        gx, gy = gy, gx
+                    out = np.zeros(NG)
+                    dout = np.zeros((NG, NCOL))
+                    for k in range(NG):
+                        s = 0.0
+                        for i in range(NG):
+                            s += x[i]*A[i,k] + y[i]*B[i,k]
+                            for p in range(n):
+                                dout[k,p] += gx[i,p]*A[i,k] + gy[i,p]*B[i,k]
+                        out[k] = s
+                    tau_g = out
+                    dk_g_param = dout
+            tau_w_g_l[iwave,:,ilayer] = tau_g
+            dk_w_g_l_param[iwave,:,ilayer,:] = dk_g_param
+    return tau_w_g_l, dk_w_g_l_param
+
+def k_overlap_fast(del_g, k_w_g_l_gas, amount_layer):
+    """
+    Same as k_overlap (random overlap of the k-distributions of several gases), faster
+    """
+    A, B = _overlap_maps(del_g)
+    return _k_overlap_fast(np.asarray(del_g), np.ascontiguousarray(k_w_g_l_gas), np.ascontiguousarray(amount_layer), A, B)
+
+
+def k_overlapg_fast(del_g, k_w_g_l_gas, dkdT_w_g_l_gas, amount_layer):
+    """
+    Same as k_overlapg (random overlap of the k-distributions of several gases, with gradients), faster.
+
+    dkdT_w_g_l_gas can be (NWAVE,NG,NLAYER,NGAS), as in k_overlapg (output (NWAVE,NG,NLAYER,NGAS+1)), or
+    (NWAVE,NG,NLAYER,NGAS,NPAR) with the derivatives with respect to NPAR parameters of the k-coefficients (e.g.
+    temperature and ln(pressure); output (NWAVE,NG,NLAYER,NGAS+NPAR)), calculated with a single overlap
+    """
+    A, B = _overlap_maps(del_g)
+    dkdp = np.asarray(dkdT_w_g_l_gas)
+    if dkdp.ndim == 4:
+        dkdp = dkdp[..., None]
+    return _k_overlapg_fast(np.asarray(del_g), np.ascontiguousarray(k_w_g_l_gas), np.ascontiguousarray(dkdp),
+                            np.ascontiguousarray(amount_layer), A, B)
