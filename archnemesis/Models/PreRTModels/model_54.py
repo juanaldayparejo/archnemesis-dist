@@ -102,11 +102,23 @@ class Model54(PreRTModelBase):
 
         y = -np.log(p)
         jj = np.arange(NP)
-        q = np.where(jj <= k, np.exp(-((y-y0)/XWID1)**2), np.exp(-(y-y0)/XWID))
+        below = jj <= k
+        q = np.where(below, np.exp(-((y-y0)/XWID1)**2), np.exp(-(y-y0)/XWID))
         xfac = 1.0 - np.exp(-((y-yhaze)/WHAZE)**2)
         xfac = np.where(jj > khaze, 0.0, xfac)
         q = q * xfac
+
+        # Analytical derivatives with respect to the state vector elements, which are all held in log space
+        # (rows: ln XDEEP, ln PKNEE, ln XWID, ln XWID1). The profile does not depend on XDEEP: the gradient
+        # with respect to it comes from the renormalisation (ForwardModel_0.renormalise_dust_xmap)
+        xmap = np.zeros((4, NP))
+        xmap[1, :] = np.where(below, -2.0*(y-y0)/XWID1**2, -1.0/XWID) * q    # d/d(ln PKNEE), with d(y0)/d(ln PKNEE) = -1
+        xmap[2, :] = np.where(below, 0.0, (y-y0)/XWID) * q                    # d/d(ln XWID)
+        xmap[3, :] = np.where(below, 2.0*(y-y0)**2/XWID1**2, 0.0) * q         # d/d(ln XWID1)
+
+        iclip = q < 1.0e-36
         q = np.maximum(q, 1.0e-36)
+        xmap[:, iclip] = 0.0    # profile held at the floor value
 
         tmp = np.array(atm.DUST)
         if tmp.ndim == 1:
@@ -118,9 +130,6 @@ class Model54(PreRTModelBase):
         _lgr.info(f'Model 54 :: aerosol {atm_profile_idx+1}: PKNEE={PKNEE:.4g} atm (level {k}), '
                   f'PHAZE={PHAZE:.3g} atm (level {khaze}), column renormalised to {XDEEP:.4g}')
 
-        # Analytical derivatives not implemented (NEMESIS also computes them
-        # numerically for scattering cases).
-        xmap = np.zeros((4, NP))
         return atm, xmap
 
     @classmethod
@@ -152,7 +161,7 @@ class Model54(PreRTModelBase):
                 raise ValueError(f'error in read_apr (Model 54) :: {name} must be > 0')
             x0[ix] = np.log(val)
             lx[ix] = 1
-            inum[ix] = 1          # numerical derivatives
+            inum[ix] = 0          # analytical derivatives
             sx[ix, ix] = (err/val)**2
             ix += 1
         s = f.readline().split('!')[0].split()

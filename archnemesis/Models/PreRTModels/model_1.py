@@ -184,6 +184,7 @@ class Model1(PreRTModelBase):
 
                 if xprof[j] < 1.0e-36:
                     xprof[j] = 1.0e-36
+                    xmap[:,j] = 0.0   #profile held at the floor value
 
         #Updating atmosphere class
         if atm_profile_type == AtmosphericProfileTypeEnum.GAS_VOLUME_MIXING_RATIO:
@@ -258,7 +259,7 @@ class Model1(PreRTModelBase):
         if fsh>0.0:
             x0[ix] = np.log(fsh)
             lx[ix] = 1
-            inum[ix] = 1 #We take the derivatives analytically
+            inum[ix] = 0 #We take the derivatives analytically
             sx[ix,ix] = (efsh/fsh)**2.
         else:
             raise ValueError('error in read_apr (Model 1) :: fsh must be > 0')

@@ -74,7 +74,8 @@ class Model66(PreRTModelBase):
         NP = len(p)
         y = -np.log(p)
         jj = np.arange(NP)
-        q = np.where(jj <= jlim, np.exp(-((y-y0)/0.05)**2), np.exp(-(y-y0)/xwidc))
+        below = jj <= jlim
+        q = np.where(below, np.exp(-((y-y0)/0.05)**2), np.exp(-(y-y0)/xwidc))
         khaze = -1
         for j in range(NP-1):
             if p[j] >= phaze and p[j+1] < phaze:
@@ -84,7 +85,13 @@ class Model66(PreRTModelBase):
             xfac = 1.0 - np.exp(-((y-yhaze)/whaze)**2)
             xfac = np.where(jj > khaze, 0.0, xfac)
             q = q * xfac
-        return np.maximum(q, 1.0e-36), khaze
+        # Derivatives with respect to y0 and ln(xwidc); zero where the profile is held at the floor value
+        dq_dy0 = np.where(below, 2.0*(y-y0)/0.05**2, 1.0/xwidc) * q
+        dq_dlnw = np.where(below, 0.0, (y-y0)/xwidc) * q
+        iclip = q < 1.0e-36
+        dq_dy0[iclip] = 0.0
+        dq_dlnw[iclip] = 0.0
+        return np.maximum(q, 1.0e-36), khaze, dq_dy0, dq_dlnw
 
     @classmethod
     def calculate(
@@ -95,7 +102,14 @@ class Model66(PreRTModelBase):
             XDEEP, XMID, YFSH, XRH, XSCALE, XCDEEP1, XWIDC1, PCLOUD, XCDEEP2, XWIDC2,
             jspec1, jspec2, phaze1, whaze1, phaze2, whaze2,
             MakePlot=False
-        ) -> tuple["Atmosphere_0", np.ndarray, float]:
+        ) -> tuple["Atmosphere_0", np.ndarray, float, np.ndarray, np.ndarray]:
+        """
+        Gas profile and the two cloud profiles of model 66 (subprofretg.f).
+
+        Returns atm, xmap(10,NP), pcond, xmap_cloud1(10,NP), xmap_cloud2(10,NP): the updated atmosphere, the
+        functional derivatives of the gas profile and of the profiles of the two clouds with respect to the 10 state
+        vector elements (in log space), and the pressure of the condensation level (atm).
+        """
 
         if atm_profile_type != AtmosphericProfileTypeEnum.GAS_VOLUME_MIXING_RATIO:
             raise ValueError(f'Model id={cls.id} is only defined for gas profiles.')
@@ -117,24 +131,35 @@ class Model66(PreRTModelBase):
         yfac = (1.0 - YFSH) / YFSH
 
         x1 = np.zeros(NP)
+        # Derivatives of the gas profile with respect to the 10 state vector elements, all held in log space
+        # (XDEEP, XMID, YFSH, XRH, XSCALE, XCDEEP1, XWIDC1, PCLOUD, XCDEEP2, XWIDC2). PCLOUD and the condensation
+        # level only change which levels belong to each part of the gas profile
+        gx = np.zeros((10, NP))
         ifla1 = -1          # 0-based index of the first level with p <= PCLOUD
         ifla2 = -1          # 0-based index of the condensation level
         hcond = None
         pcond = None
         for i in range(NP):
+            dnow = np.zeros(10)
             if p[i] > PCLOUD:
                 xnow = XDEEP
+                dnow[0] = XDEEP
             else:
                 if ifla1 < 0:
                     xnow = XMID
+                    dnow[1] = XMID
                     ifla1 = i
                 else:
                     delh = H[i] - H[i-1]
-                    xnow = x1[i-1] * np.exp(-delh * yfac / scale[i])
+                    efac = np.exp(-delh * yfac / scale[i])
+                    xnow = x1[i-1] * efac
+                    dnow = gx[:, i-1] * efac
+                    dnow[2] += xnow * delh / (scale[i] * YFSH)     # d(yfac)/d(ln YFSH) = -1/YFSH
             p1 = p[i] * xnow
             ps = np.exp(a + b/T[i] + c*T[i] + d*T[i]**2)       # atm
             if p1 < ps and ifla2 < 0:
                 x1[i] = xnow
+                gx[:, i] = dnow
             else:
                 if ifla2 < 0:
                     ifla2 = i
@@ -143,16 +168,28 @@ class Model66(PreRTModelBase):
                 delh_km = (H[i] - hcond) / 1000.0
                 xrh1 = XRH * np.exp(-delh_km / XSCALE)
                 x1[i] = xrh1 * ps / p[i]
+                gx[3, i] = x1[i]                        # d/d(ln XRH)
+                gx[4, i] = x1[i] * delh_km / XSCALE     # d/d(ln XSCALE)
             # freeze the vmr at the cold trap once condensing
             if i > 0 and ifla2 >= 0 and p[i] < 0.3 and x1[i] > x1[i-1]:
                 x1[i] = x1[i-1]
+                gx[:, i] = gx[:, i-1]
 
         if ifla1 < 0 or ifla2 < 0:
             raise ValueError(f'Model 66 :: PCLOUD ({PCLOUD} atm) or condensation level not found in the profile '
                              f'(ifla1={ifla1}, ifla2={ifla2})')
 
-        q1, kh1 = cls._cloud_shape(p, -np.log(PCLOUD), ifla1, XWIDC1, phaze1, whaze1)
-        q2, kh2 = cls._cloud_shape(p, -np.log(pcond), ifla2, XWIDC2, phaze2, whaze2)
+        q1, kh1, dq1_dy0, dq1_dlnw = cls._cloud_shape(p, -np.log(PCLOUD), ifla1, XWIDC1, phaze1, whaze1)
+        q2, kh2, dq2_dy0, dq2_dlnw = cls._cloud_shape(p, -np.log(pcond), ifla2, XWIDC2, phaze2, whaze2)
+
+        # Derivatives of the cloud profiles. The cloud opacities XCDEEP1/2 only enter through the renormalisation
+        # (ForwardModel_0.renormalise_dust_xmap). Cloud 1 peaks at PCLOUD (y0 = -ln PCLOUD, so d(y0)/d(ln PCLOUD) = -1);
+        # cloud 2 peaks at the condensation level, which only changes in steps
+        xmap_cloud1 = np.zeros((10, NP))
+        xmap_cloud1[7, :] = -dq1_dy0       # d/d(ln PCLOUD)
+        xmap_cloud1[6, :] = dq1_dlnw       # d/d(ln XWIDC1)
+        xmap_cloud2 = np.zeros((10, NP))
+        xmap_cloud2[9, :] = dq2_dlnw       # d/d(ln XWIDC2)
 
         # gas
         vmr = np.array(atm.VMR)
@@ -170,8 +207,8 @@ class Model66(PreRTModelBase):
                   f'khaze1,khaze2 (1-based) = {kh1+1 if kh1>=0 else -1},{kh2+1 if kh2>=0 else -1}; '
                   f'clouds {jspec1},{jspec2} renormalised to {XCDEEP1:.4g},{XCDEEP2:.4g}')
 
-        xmap = np.zeros((10, NP))   # numerical derivatives (as NEMESIS for scattering cases)
-        return atm, xmap, pcond
+        xmap = gx                   # gas profile; the cloud profiles are returned separately
+        return atm, xmap, pcond, xmap_cloud1, xmap_cloud2
 
     @classmethod
     def from_apr_to_state_vector(
@@ -201,7 +238,7 @@ class Model66(PreRTModelBase):
                 raise ValueError(f'error in read_apr (Model 66) :: parameter {k+1} must be > 0')
             x0[ix] = np.log(val)
             lx[ix] = 1
-            inum[ix] = 1          # numerical derivatives
+            inum[ix] = 0          # analytical derivatives
             sx[ix, ix] = (err/val)**2
             ix += 1
         for k in range(3):
@@ -241,7 +278,7 @@ class Model66(PreRTModelBase):
         atm = forward_model.AtmosphereX
         atm_profile_type, atm_profile_idx = atm.ipar_to_atm_profile_type(ipar)
         vals = self.get_parameter_values_from_state_vector(forward_model.Variables.XN, forward_model.Variables.LX)
-        atm, xmap1, pcond = self.calculate(atm, atm_profile_type, atm_profile_idx, *vals,
+        atm, xmap1, pcond, xmap_cloud1, xmap_cloud2 = self.calculate(atm, atm_profile_type, atm_profile_idx, *vals,
                                            self.jspec1, self.jspec2,
                                            self.phaze1, self.whaze1, self.phaze2, self.whaze2)
         self.pcond = pcond
@@ -252,4 +289,8 @@ class Model66(PreRTModelBase):
                 atm.DUST_RENORMALISATION_IX[jspec-1] = self.state_vector_start + ioff
         forward_model.AtmosphereX = atm
         xmap[self.state_vector_slice, ipar, 0:atm.NP] = xmap1
+        #Functional derivatives of the two cloud profiles (aerosol index jspec-1)
+        for jspec, xmapc in ((self.jspec1, xmap_cloud1), (self.jspec2, xmap_cloud2)):
+            if 0 < jspec <= atm.NDUST:
+                xmap[self.state_vector_slice, atm.NVMR + jspec, 0:atm.NP] = xmapc
         return
