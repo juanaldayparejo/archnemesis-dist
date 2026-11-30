@@ -41,6 +41,7 @@ This sections includes Jupyter notebookes with examples showing how archNEMESIS 
    examples/Exoplanet_thermal_emission/exoplanet.ipynb
    examples/Exoplanet_primary_transit/exoplanet.ipynb
    examples/mars_rover/mars_rover.ipynb
+   examples/analytic_jacobian/analytic_jacobian.ipynb
    
 Retrievals
 ------------------
