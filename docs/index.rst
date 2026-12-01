@@ -6,8 +6,8 @@
 
 =========================
 
-.. image:: https://img.shields.io/badge/version-v1.1.0-red
-  :target: https://doi.org/10.5281/zenodo.20841873
+.. image:: https://img.shields.io/badge/version-v1.2.0-red
+  :target: https://doi.org/10.5281/zenodo.24686953
 
 .. image:: https://img.shields.io/badge/readthedocs-latest-blue
    :target: https://archnemesis.readthedocs.io
@@ -138,6 +138,30 @@ If archNEMESIS has been significant in your research, we suggest citing the foll
 
 Revision history
 -----------------------------
+
+- `1.2.0 <https://doi.org/10.5281/zenodo.24686953>`_ (30 November, 2026)
+   - New adding-doubling multiple scattering core, about 6x faster.
+   - Analytical Jacobians for multiple scattering calculations.
+   - Analytical derivatives now include the change of the layers with temperature (hydrostatic heights, layer pressures and amounts).
+   - Analytical derivatives of the aerosol optical properties of model 444.
+   - Analytical derivatives implemented for models 1, 9, 20, 32, 54 and 66.
+   - Look-up tables are now read once per run, and faster overlapping of the k-distributions of different gases.
+   - Added tests and an example notebook on analytical Jacobians.
+
+- `1.1.1 <https://doi.org/10.5281/zenodo.24686879>`_ (30 November, 2026)
+   - Added models 4, 7, 11, 20, 54, 76, 103, 501.
+   - Include functionality to calculate k-tables with archNEMESIS.
+   - Created spectroscopic database for GEISA2020.
+   - Added first draft of Contributors Guide by Jack Dobinson.
+   - Fixed support for reading look-up tables on Mac.
+   - Incorporated new gases into dictionary.
+   - Added first version of Retrieval master class.
+   - Fixed thread allocation in parallel computations.
+   - Fixed CIA errors when calculation exceeded the look-up table range.
+   - Optimised definition of calculation wavelengths based on the required calculations.
+   - Added flags to turn on/off opacity contributions in the forward model.
+   - Closer agreement with NEMESIS-Fortran from interpolation changes.
+   - Fixed derivatives of some models.
 
 - `1.1.0 <https://doi.org/10.5281/zenodo.20841873>`_ (25 June, 2026)
    - Option for custom planet parameters.
