@@ -48,6 +48,7 @@ from archnemesis.Data.path_data import (
 import copy
 
 import archnemesis.cfg.logs as logging
+#from tests.files.Mars_solar_occultation.create_spectroscopy_runtime import Spectroscopy
 _lgr = logging.getLogger(__name__)
 _lgr.setLevel(logging.INFO)
 
@@ -3480,7 +3481,6 @@ def calc_ktable(outname,                       #Name of the output .Kta file
         Number of chunks to split the wavenumber grid into for the calculations
     @param n_cores: int
         Number of cores to use in the calculations (if >1, parallel processes are used. maximum value is n_chunks)
-
     """
 
     from joblib import Parallel, delayed
@@ -3736,3 +3736,97 @@ def calc_ktable_chunk(iwaves,Spectroscopy,Spectroscopy_LBL,self_frac,Measurement
                 iwavex += 1
 
     return k_coefficients
+
+######################################################################################################
+
+def convert_lbltable_to_ktable(Spectroscopy_LBL, Measurement, ng=20):
+    """
+    Convert a line-by-line look-up table to a correlated-k look-up table using the provided Measurement class.
+
+    Input parameters
+    -----------------
+    @param Spectroscopy_LBL: class
+        Line-by-line spectroscopy class
+    @param Measurement: class
+        Measurement class to read the instrument lineshape (VCONV,NFIL,VFIL,AFIL parameters)
+    @param ng: int
+        Number of g-ordinates
+    """
+
+    # Create a new Spectroscopy class for the correlated-k table
+    Spectroscopy_K = ans.Spectroscopy_0(ILBL=0)
+    Spectroscopy_K.NGAS = Spectroscopy_LBL.NGAS
+    Spectroscopy_K.ISPACE = Spectroscopy_LBL.ISPACE
+    Spectroscopy_K.ID = Spectroscopy_LBL.ID
+    Spectroscopy_K.ISO = Spectroscopy_LBL.ISO
+    Spectroscopy_K.LOCATION = Spectroscopy_LBL.LOCATION
+
+    # Copy pressure and temperature levels
+    Spectroscopy_K.NP = Spectroscopy_LBL.NP
+    Spectroscopy_K.PRESS = Spectroscopy_LBL.PRESS.copy()
+    Spectroscopy_K.NT = Spectroscopy_LBL.NT
+    Spectroscopy_K.TEMP = Spectroscopy_LBL.TEMP.copy()
+
+    if Measurement.NGEOM > 1:
+        raise ValueError("Measurement class with NGEOM > 1 is not supported for correlated-k conversion.")
+
+    # Copy wavenumber/wavelength grid
+    Spectroscopy_K.NWAVE = Measurement.NCONV[0]
+    Spectroscopy_K.WAVE = Measurement.VCONV[:Spectroscopy_K.NWAVE,0].copy()
+
+    # Setting up the spectral resolution
+    if Measurement.FWHM > 0.0:
+        Spectroscopy_K.FWHM = Measurement.FWHM
+    else:
+        Spectroscopy_K.FWHM = 0.0
+
+    # Set g-ordinates and weights for the correlated-k table
+    x, w = np.polynomial.legendre.leggauss(ng)
+    Spectroscopy_K.NG = ng
+    Spectroscopy_K.G_ORD = 0.5 * (x + 1.0)
+    Spectroscopy_K.DELG = 0.5 * w
+
+    # Initialize k-coefficients array
+    k_coefficients = np.zeros((Spectroscopy_K.NWAVE, ng, Spectroscopy_K.NP, Spectroscopy_K.NT, Spectroscopy_K.NGAS))
+
+    # Loop over each spectral point to convert to correlated-k
+    for iwave in range(Spectroscopy_K.NWAVE):
+
+        #Calculating the size of each bin
+        if Spectroscopy_K.FWHM == 0.0:
+            delwave = Spectroscopy_K.WAVE[1] - Spectroscopy_K.WAVE[0]
+            vbinmin = Spectroscopy_K.WAVE[iwave] - delwave / 2.
+            vbinmax = Spectroscopy_K.WAVE[iwave] + delwave / 2.
+        else:
+            vbinmin = Measurement.VFIL[0:Measurement.NFIL[iwave],iwave].min()
+            vbinmax = Measurement.VFIL[0:Measurement.NFIL[iwave],iwave].max()
+
+        for igas in range(Spectroscopy_K.NGAS):
+            for ip in range(Spectroscopy_K.NP):
+                for it in range(Spectroscopy_K.NT):
+
+                    #Selecting the absorption coefficients in the bin
+                    mask = (Spectroscopy_LBL.WAVE >= vbinmin) & (Spectroscopy_LBL.WAVE <= vbinmax)
+                    kabs = Spectroscopy_LBL.K[mask,ip,it,igas]
+                    idx = np.argsort(kabs)
+                    wavesel = Spectroscopy_LBL.WAVE[mask]
+                    k_sorted = kabs[idx]
+
+                    #Considering the instrument lineshape if needed
+                    if Measurement.FWHM != 0.0:
+                        delta_wave = wavesel[idx] - Spectroscopy_K.WAVE[iwave]
+                        ils_sorted = np.interp(delta_wave,Measurement.VFIL[0:Measurement.NFIL[iwave],iwave]-Measurement.VCONV[iwave,0],Measurement.AFIL[0:Measurement.NFIL[iwave],iwave])
+                    else:
+                        ils_sorted = np.ones_like(wavesel)
+
+                    #Calculating the cumulative distribution function of the absorption coefficients in the bin
+                    delvarray = np.zeros_like(k_sorted) + (Spectroscopy_LBL.WAVE[1]-Spectroscopy_LBL.WAVE[0])
+                    g_sorted = np.cumsum(ils_sorted * delvarray) / np.sum(ils_sorted * delvarray)
+
+                    #Interpolate to get the k-coefficients at the g-ordinates
+                    k_coefficients[iwave,:,ip,it,igas] = np.interp(Spectroscopy_K.G_ORD, g_sorted, k_sorted)
+
+    Spectroscopy_K.edit_K(k_coefficients)
+    Spectroscopy_K.assess()
+
+    return Spectroscopy_K
