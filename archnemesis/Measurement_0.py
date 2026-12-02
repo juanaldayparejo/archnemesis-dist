@@ -481,7 +481,63 @@ class Measurement_0(DumpStrMixin):
                 else:
                     _lgr.info(f"Nadir-viewing geometry. Latitude ::  {(self.FLAT[i,j],' - Longitude :: ',self.FLON[i,j],' - Emission angle :: ',self.EMISS_ANG[i,j],' - Solar Zenith Angle :: ',self.SOL_ANG[i,j],' - Azimuth angle :: ',self.AZI_ANG[i,j])}")
 
+    
+    def calc_sub_obs_lat_lon(self) -> tuple[float, float] | tuple[None,None]:
+        r"""
+            The sub-observer latitude and longitude is the point on the surface of the planet
+            that is directly below the observer. I.e. the point where `self.EMISS_ANG == 0.0`.
             
+            This will be an approximation for now. Assume the planet is sphere, and use the first
+            geometry to get the sub observer point.
+            
+            let \norm_vec{n} be the normal to the surface of the sphere at a point (a normalised vector).
+            
+            columated light \norm_vec{gamma_in} approaches the sphere from the star (star is far away), therefore
+            the angle a light ray makes with the normal to the surface is
+            
+            SOL_ANG = arccos( \norm_vec{gamma_in} \dot \norm_vec{n} )
+            
+            The angle emitted light makes with the normal to the surface is
+            
+            EMISS_ANG = arccos ( \norm_vec{gamma_out} \dot \norm_vec{n} )
+            
+            Let the target point \norm_vec{target_point} be denoted by LATITUDE and LONGITUDE.
+            
+            If the \norm_vec{sub_obs_point} is at SUB_OBS_LAT, SUB_OBS_LON, then EMISS_ANG is
+            the great-circle angle between (LATITUDE, LONGITUDE) and (SUB_OBS_LAT, SUB_OBS_LON).
+            
+            Therefore,
+            
+            EMISS_ANG = arccos( \norm_vec{sub_obs_point} \dot \norm_vec{target_point} )
+            
+            We know \norm_vec{target_point} and EMISS_ANG, and want to find \norm_vec{sub_obs_point}.
+            
+            There are a set of candidate points for \norm_vec{sub_obs_point} that describe a circle
+            around \norm_vec{target_point}. To choose one, we use AZI_ANG (the angle between the 
+            "forwards" direction of \norm_vec{gamma_in} and the "forwards" direction of \norm_vec{gamma_out}.
+            
+            I.e. if AZI_ANG = 180, the the sub-observer point is the same as the sub-solar point.
+            if AZI_ANG = 0, then the sub-observer point is on the opposite side of the target point
+            to the sub-solar point.
+            
+            Therefore, how do we find the sub-solar point?
+            
+            
+        """
+        
+        if self.EMISS_ANG < 0: # Observation is a limb observation, therefore no sub-observer point
+            return None, None
+        
+    
+    def calc_sub_sol_lat_lon(self) -> tuple[float, float] | tuple[None,None]:
+        """
+            The sub-solar latitude and longitude is the point on the surface of the planet
+            that is directly below the star. I.e. the point where `self.SOL_ANG == 0.0`.
+        """
+        
+        if self.EMISS_ANG < 0: # Observation is a limb observation, therefore no sub-solar point
+            return None, None
+    
     #################################################################################################################
             
     def write_hdf5(self,runname):

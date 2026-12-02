@@ -129,77 +129,77 @@ class OptimalEstimation_0(DumpStrMixin):
     def __init__(self, IRET=0, NITER=1, NX=1, NY=1, PHILIMIT=0.1, NCORES=1, LIN=0):
 
         """
-        Inputs
-        ------
-        @param NITER: int,
-            Number of iterations in retrieval 
-        @param PHILIMIT: real,
-            Percentage convergence limit. If the percentage reduction of the cost function PHI
-            is less than philimit then the retrieval is deemed to have converged.
-        @param NY: int,
-            Number of elements in measurement vector    
-        @param NX: int,
-            Number of elements in state vector
-        @param NCORES: int,
-            Number of cores available for parallel computations
-        @param LIN: int,
-            Flag indicating if information from previous retrievals is to be used.
-            
-                lin = 0  indicates no previous retrievals
-                lin = 1  indicates that previous retrieval should be considered
-                          and effect of retrieval errors accounted for
-                lin = 2  indicates that previous retrieval should be considered 
-                          and used as a priori for current retrieval.
-                lin = 3  indicates that previous retrieval should be considered
-                          and used as a priori for all parameters that match, and
-                          used to fix all other parameters (including effect of 
-                          propagation of retrieval errors).
+            Inputs
+            ------
+            @param NITER: int,
+                Number of iterations in retrieval 
+            @param PHILIMIT: real,
+                Percentage convergence limit. If the percentage reduction of the cost function PHI
+                is less than philimit then the retrieval is deemed to have converged.
+            @param NY: int,
+                Number of elements in measurement vector    
+            @param NX: int,
+                Number of elements in state vector
+            @param NCORES: int,
+                Number of cores available for parallel computations
+            @param LIN: int,
+                Flag indicating if information from previous retrievals is to be used.
+                
+                    lin = 0  indicates no previous retrievals
+                    lin = 1  indicates that previous retrieval should be considered
+                            and effect of retrieval errors accounted for
+                    lin = 2  indicates that previous retrieval should be considered 
+                            and used as a priori for current retrieval.
+                    lin = 3  indicates that previous retrieval should be considered
+                            and used as a priori for all parameters that match, and
+                            used to fix all other parameters (including effect of 
+                            propagation of retrieval errors).
 
-        Attributes
-        ----------
-        @attribute PHI: real
-            Current value of the Cost function
-        @attribute CHISQ: real
-            Current value of the reduced chi-squared
-        @attribute Y: 1D array
-            Measurement vector
-        @attribute SE: 1D array
-            Measurement covariance matrix
-        @attribute YN: 1D array
-            Modelled measurement vector
-        @attribute XA: 1D array
-            A priori state vector
-        @attribute SA: 1D array
-            A priori covariance matrix
-        @attribute XN: 1D array
-            Current state vector
-        @attribute KK: 2D array
-            Jacobian matrix
-        @attribute DD: 2D array
-            Gain matrix
-        @attribute AA: 2D array
-            Averaging kernels        
-        @attribute SM: 2D array
-            Measurement error covariance matrix
-        @attribute SN: 2D array
-            Smoothing error covariance matrix
-        @attribute ST: 2D array
-            Retrieved error covariance matrix (SN+SM)
+            Attributes
+            ----------
+            @attribute PHI: real
+                Current value of the Cost function
+            @attribute CHISQ: real
+                Current value of the reduced chi-squared
+            @attribute Y: 1D array
+                Measurement vector
+            @attribute SE: 1D array
+                Measurement covariance matrix
+            @attribute YN: 1D array
+                Modelled measurement vector
+            @attribute XA: 1D array
+                A priori state vector
+            @attribute SA: 1D array
+                A priori covariance matrix
+            @attribute XN: 1D array
+                Current state vector
+            @attribute KK: 2D array
+                Jacobian matrix
+            @attribute DD: 2D array
+                Gain matrix
+            @attribute AA: 2D array
+                Averaging kernels        
+            @attribute SM: 2D array
+                Measurement error covariance matrix
+            @attribute SN: 2D array
+                Smoothing error covariance matrix
+            @attribute ST: 2D array
+                Retrieved error covariance matrix (SN+SM)
 
-        Methods
-        -------
-        OptimalEstimation.read_hdf5()
-        OptimalEstimation.write_input_hdf5()
-        OptimalEstimation.write_output_hdf5()
-        OptimalEstimation.edit_Y()
-        OptimalEstimation.edit_SE()
-        OptimalEstimation.edit_YN()
-        OptimalEstimation.edit_XA()
-        OptimalEstimation.edit_SA()
-        OptimalEstimation.edit_XN()
-        OptimalEstimation.edit_KK()
-        OptimalEstimation.calc_gain_matrix()
-        OptimalEstimation.plot_bestfit()
+            Methods
+            -------
+            OptimalEstimation.read_hdf5()
+            OptimalEstimation.write_input_hdf5()
+            OptimalEstimation.write_output_hdf5()
+            OptimalEstimation.edit_Y()
+            OptimalEstimation.edit_SE()
+            OptimalEstimation.edit_YN()
+            OptimalEstimation.edit_XA()
+            OptimalEstimation.edit_SA()
+            OptimalEstimation.edit_XN()
+            OptimalEstimation.edit_KK()
+            OptimalEstimation.calc_gain_matrix()
+            OptimalEstimation.plot_bestfit()
         """
 
         #Input parameters
@@ -604,8 +604,11 @@ class OptimalEstimation_0(DumpStrMixin):
         apriori_diff_cost = float(d.T @ e_apriori)
 
         _lgr.warning(
-            f'calc_phiret: {measurement_diff_cost=}, {apriori_diff_cost=}, '
-            f'chisq={self.CHISQ}, {measurement_diff_cost+apriori_diff_cost=}'
+            'calc_phiret: \n'
+            f'    {measurement_diff_cost=}\n'
+            f'    {apriori_diff_cost=}\n'
+            f'    chisq={self.CHISQ}\n'
+            f'    PHI={measurement_diff_cost+apriori_diff_cost}     [measurement_diff + apriori_diff]'
         )
         self.PHI = measurement_diff_cost + apriori_diff_cost
         
@@ -1196,10 +1199,11 @@ def coreretOE(
         LIN=0,
         NCores=1,
         nemesisSO=False,
+        nemesisL=False,
         nemesisdisc=False,
         nemesisPT=False,
-        write_itr=False,
         nemesisC=False,
+        write_itr=False,
         return_forward_model=False,
         return_phi_and_chisq_history=False,
 ) -> \
@@ -1291,8 +1295,10 @@ def coreretOE(
         PHILIMIT = PHILIMIT,
         LIN = LIN,
         nemesisSO = nemesisSO,
+        nemesisL = nemesisL,
         nemesisdisc = nemesisdisc,
         nemesisPT = nemesisPT,
+        nemesisC = nemesisC,
         write_itr = write_itr,
         return_forward_model = return_forward_model,
         return_phi_and_chisq_history = return_phi_and_chisq_history,
@@ -1308,10 +1314,11 @@ def coreretOE_impl(
         PHILIMIT=0.1,
         LIN=0,
         nemesisSO=False,
+        nemesisL=False,
         nemesisdisc=False,
         nemesisPT=False,
-        write_itr=False,
         nemesisC=False,
+        write_itr=False,
         return_forward_model=False,
         return_phi_and_chisq_history=False,
 ) -> \
@@ -1444,7 +1451,7 @@ def coreretOE_impl(
     #################################################################
 
     _lgr.info('nemesis :: Calculating Jacobian matrix KK')
-    YN,KK = ForwardModel.jacobian_nemesis(NCores=ForwardModel.NCores,nemesisSO=nemesisSO,nemesisdisc=nemesisdisc,nemesisPT=nemesisPT,nemesisC=nemesisC)
+    YN,KK = ForwardModel.jacobian_nemesis(NCores=ForwardModel.NCores,nemesisSO=nemesisSO,nemesisL=nemesisL,nemesisdisc=nemesisdisc,nemesisPT=nemesisPT,nemesisC=nemesisC)
     
     OptimalEstimation.edit_YN(YN)
     OptimalEstimation.edit_KK(KK)
@@ -1564,7 +1571,7 @@ def coreretOE_impl(
         ForwardModel.Variables.edit_XN(XN1)
         _lgr.info('nemesis :: Calculating Jacobian matrix KK')
 
-        YN1,KK1 = ForwardModel.jacobian_nemesis(NCores=ForwardModel.NCores,nemesisSO=nemesisSO,nemesisdisc=nemesisdisc,nemesisPT=nemesisPT,nemesisC=nemesisC)
+        YN1,KK1 = ForwardModel.jacobian_nemesis(NCores=ForwardModel.NCores,nemesisSO=nemesisSO,nemesisL=nemesisL,nemesisdisc=nemesisdisc,nemesisPT=nemesisPT,nemesisC=nemesisC)
 
         OptimalEstimation1 = deepcopy(OptimalEstimation)
         OptimalEstimation1.edit_YN(YN1)

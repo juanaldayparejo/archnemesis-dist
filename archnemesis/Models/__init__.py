@@ -5,6 +5,7 @@ from typing import Iterator
 from . import PreRTModels
 from . import PostRTModels
 from .ModelBase import ModelBase
+from .ModelParameterEntry import ModelParameterElement, ModelParameterEntry # noqa: F401 :: Unused class is imported to namespace
 
 import inspect
 

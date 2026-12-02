@@ -468,8 +468,6 @@ def read_input_files(runname):
     if Layer.LAYTYP not in (LayerTypeEnum.EQUAL_PRESSURE, LayerTypeEnum.EQUAL_LOG_PRESSURE, LayerTypeEnum.EQUAL_HEIGHT, LayerTypeEnum.EQUAL_PATH_LENGTH, LayerTypeEnum.BASE_PRESSURE, LayerTypeEnum.BASE_HEIGHT):
         raise ValueError('error in read_input_files :: Need to read the press.lay file but not implemented yet')
     
-    Layer.DUST_UNITS_FLAG = Atm.DUST_UNITS_FLAG
-
     #Reading .inp file and starting Measurement,Scatter and Spectroscopy classes
     #############################################################################
 
@@ -1934,10 +1932,13 @@ def write_fcloud(npro,naero,height,frac,icloud, MakePlot=False):
     f.write('%i \t %i \n' % (npro,naero))
     
     for i in range(npro):
-        str1 = str('{0:7.6f}'.format(height[i]))+'\t'+str('{0:7.3f}'.format(frac[i]))
+    
+        f.write(f'{height[i]:7.6f}\t{frac[i]:7.3f}')
+        
         for j in range(naero):
-            str1 = str1+'\t'+str('{0:d}'.format(icloud[i,j]))
-            f.write(str1+'\n')
+            f.write(f'\t{icloud[i,j]:d}')
+        
+        f.write('\n')
 
     f.close()
 

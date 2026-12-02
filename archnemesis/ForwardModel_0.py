@@ -390,8 +390,6 @@ class ForwardModel_0(DumpStrMixin):
         if self.SpectroscopyX.NGAS>0:
             self.SpectroscopyX.read_tables(wavemin=wavecalc_min,wavemax=wavecalc_max)
 
-        self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
-
         if IGEOM is not None and IAV is not None:
             #Updating the required parameters based on the current geometry
             if self.MeasurementX.EMISS_ANG[IGEOM,IAV]>=0.0:
@@ -531,7 +529,6 @@ class ForwardModel_0(DumpStrMixin):
                 _ = self.subprofretg() # xmap
                 
                 #Calling gsetpat to split the new reference atmosphere and calculate the path
-                self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
                 self.calc_path()
                 
                 #Calling CIRSrad to perform the radiative transfer calculations
@@ -707,8 +704,6 @@ class ForwardModel_0(DumpStrMixin):
                 #Changing the different classes taking into account the parameterisations in the state vector
                 xmap = self.subprofretg()
                 
-                self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
-
                 #Calling gsetpat to split the new reference atmosphere and calculate the path
                 self.calc_pathg()
 
@@ -880,7 +875,6 @@ class ForwardModel_0(DumpStrMixin):
                 _ = self.subprofretg() # xmap
 
                 #Calculating the atmospheric paths
-                self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
                 self.calc_path_SO()
 
                 BASEH_TANHE = np.zeros(self.PathX.NPATH)
@@ -953,7 +947,6 @@ class ForwardModel_0(DumpStrMixin):
             _ = self.subprofretg() # xmap
 
             #Calculating the atmospheric paths
-            self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
             self.calc_path_SO()
             BASEH_TANHE = np.zeros(self.PathX.NPATH)
             for i in range(self.PathX.NPATH):
@@ -1333,7 +1326,6 @@ class ForwardModel_0(DumpStrMixin):
         self.subprofretg() # xmap
 
         #Calculating the atmospheric paths
-        self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
         self.calc_path_L()
         BASEH_TANHE = np.zeros(self.PathX.NPATH)
         for i in range(self.PathX.NPATH):
@@ -1927,7 +1919,6 @@ class ForwardModel_0(DumpStrMixin):
         xmap = self.subprofretg() # xmap
 
         #Calculating the atmospheric paths
-        self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
         self.calc_path_PT()
         BASEH_TANHE = np.zeros(self.PathX.NPATH)
         for i in range(self.PathX.NPATH):
@@ -2052,7 +2043,6 @@ class ForwardModel_0(DumpStrMixin):
         xmap = self.subprofretg()
         
         #Calling gsetpat to split the new reference atmosphere and calculate the path
-        self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
         
         
         #Calling CIRSrad to perform the radiative transfer calculations
@@ -3092,7 +3082,6 @@ class ForwardModel_0(DumpStrMixin):
             VMR=Atmosphere.VMR,
             DUST=Atmosphere.DUST,
             PARAH2=Atmosphere.PARAH2,
-            MOLWT=Atmosphere.MOLWT
         )
         
         #Setting the flags for the Path and calculation types
@@ -3218,7 +3207,7 @@ class ForwardModel_0(DumpStrMixin):
             Layer.LAYHT = Scatter.SOL_ANG * 1.0e3
             Layer.LAYANG = 90.0
 
-        Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
+        Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2)
 
         #Setting the flags for the Path and calculation types
         ##############################################################################
@@ -3330,7 +3319,7 @@ class ForwardModel_0(DumpStrMixin):
         Layer.LAYANG = 90.0
         
         #Calculating the atmospheric layering
-        Layer.calc_layering(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
+        Layer.calc_layering(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2)
 
         #Based on the atmospheric layerinc, we calculate each required atmospheric path to model the measurements
         #############################################################################################################
@@ -3428,7 +3417,7 @@ class ForwardModel_0(DumpStrMixin):
         Layer.LAYANG = 90.0
 
         #Calculating the atmospheric layering
-        Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
+        Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2)
 
         #Based on the atmospheric layerinc, we calculate each required atmospheric path to model the measurements
         #############################################################################################################
@@ -3524,7 +3513,7 @@ class ForwardModel_0(DumpStrMixin):
         Layer.LAYANG = 90.0
         
         #Calculating the atmospheric layering
-        Layer.calc_layering(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
+        Layer.calc_layering(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2)
 
         #Based on the atmospheric layerinc, we calculate each required atmospheric path to model the measurements
         #############################################################################################################
@@ -3623,7 +3612,7 @@ class ForwardModel_0(DumpStrMixin):
         Layer.LAYANG = 90.0
 
         #Calculating the atmospheric layering
-        Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
+        Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2)
 
         #Based on the atmospheric layerinc, we calculate each required atmospheric path to model the measurements
         #############################################################################################################
@@ -3754,7 +3743,7 @@ class ForwardModel_0(DumpStrMixin):
             Layer.LAYANG = 90.0
 
         #Calculating the atmospheric layering
-        Layer.calc_layering(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
+        Layer.calc_layering(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2)
 
         #Setting the flags for the Path and calculation types
         ############################################################################## 
@@ -3848,7 +3837,7 @@ class ForwardModel_0(DumpStrMixin):
         Layer.LAYANG = 90.0
         
         #Calculating the atmospheric layering
-        Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
+        Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2)
 
         #Based on the atmospheric layering, we calculate each required atmospheric path to model the measurements
         #############################################################################################################
