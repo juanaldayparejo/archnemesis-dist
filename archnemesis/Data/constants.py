@@ -81,6 +81,22 @@ cm3_to_um3             : float    = 1E12                                        
 
 # from microns
 um3_to_cm3             : float    = 1E-12                                        # cm^3/um^3     cubic microns to cubic cm
+um3_to_m3              : float    = 1E-18                                        # m^£/um^3      cubic microns to cubic m
+
+
+
+## Conversions - VOLUME ##
+
+# from meters
+m3_to_cm3              : float    = 1E6                                          # cm^3/m^3      cubic meters to cubic centimeters
+m3_to_um3              : float    = 1E18                                         # um^3/m^3      cubic meters to cubic microns
+
+# from centimeters
+cm3_to_m3              : float    = 1E-6                                         # m^3/cm^3      cubic centimeters to cubic meters
+cm3_to_um3             : float    = 1E12                                         # um^3/cm^3     cubic centimeters to cubic microns
+
+# from microns
+um3_to_cm3             : float    = 1E-12                                        # cm^3/um^3     cubic microns to cubic cm
 um3_to_m3              : float    = 1E-18                                        # m^3/um^3      cubic microns to cubic m
 
 

@@ -66,6 +66,7 @@ from archnemesis.Data.constants import (
     cm_to_um,
     cm_to_m,
     cm2_to_m2,
+    cm3_to_um3,
     um2_to_cm2,
 )
 
@@ -654,7 +655,7 @@ class ForwardModel_0(DumpStrMixin):
 
     ###############################################################################################
 
-    def nemesisfmg(self):
+    def nemesisfmg(self) -> tuple[np.ndarray, np.ndarray]: # ([NCONV,NGEOM], [NCONV,NGEOM,NX]) # (SPECMOD, dSPECMOD)
 
         """
             FUNCTION NAME : nemesisfmg()
@@ -2134,25 +2135,6 @@ class ForwardModel_0(DumpStrMixin):
 
     ###############################################################################################
 
-    def chunked_execution(self, args):
-        """
-        This function takes chunks from the parallel execution in jacobian_nemesis and
-        distributes jobs within the chunks to execute_fm.
-
-        MODIFICATION HISTORY : Joe Penn (9/07/2024)
-        """
-        # Unpack args including both nemesisC and nemesisPT, plus n_jobs_internal
-        start, end, xnx, ixrun, nemesisSO, nemesisL, nemesisC, nemesisdisc, nemesisPT, YNtot, nfm, n_jobs_internal = args
-        
-        results = np.copy(YNtot)  # Local copy to prevent conflicts
-        for ifm in range(start, end):
-            # Pass to execute_fm including all flags and internal core count
-            inp = (ifm, nfm, xnx, ixrun, nemesisSO, nemesisL, nemesisC, nemesisdisc, nemesisPT, results, n_jobs_internal)
-            results = self.execute_fm(inp)
-        return start, results
-
-    ###############################################################################################
-
     def execute_fm(
             self, 
             task_id : int, # task id
@@ -2275,7 +2257,16 @@ class ForwardModel_0(DumpStrMixin):
     ###############################################################################################
 
 
-    def jacobian_nemesis(self, NCores=1, nemesisSO=False, nemesisL=False, nemesisC=False, nemesisdisc=False, nemesisPT=False, analytical_gradient=True):
+    def jacobian_nemesis(
+            self, 
+            NCores=1, 
+            nemesisSO=False, 
+            nemesisL=False, 
+            nemesisC=False, 
+            nemesisdisc=False, 
+            nemesisPT=False, 
+            analytical_gradient=True
+    ) -> tuple[np.ndarray, np.ndarray]: # ([NY], [NY,NX]) # (New measurement vector, Jacobian Matrix)
 
         """
 
@@ -2352,14 +2343,22 @@ class ForwardModel_0(DumpStrMixin):
             analytical_gradient=True
         )
         #Multiple scattering gradients (adjoint) and aerosol optical property gradients are only included in nemesisfmg
-        full_gradients = nemesis_method.func == self.nemesisfmg
+        full_gradients = nemesis_grad_method.func == self.nemesisfmg
 
         #self.Variables.NUM[:] = 1     #Uncomment for trying numerical differentiation
         if (
-            analytical_gradient is False                                             # If analytical gradients are turned off, gradients are all calculated numerically
-            or ((self.Scatter.ISCAT == ScatteringCalculationModeEnum.MULTIPLE_SCATTERING) and (not full_gradients)) # Multiple scattering gradients only with nemesisfmg
-            or ((self.Scatter.ISCAT != ScatteringCalculationModeEnum.MULTIPLE_SCATTERING) and (self.Scatter.ISCAT != ScatteringCalculationModeEnum.THERMAL_EMISSION))  #Other scattering calculations: gradients calculated numerically
-            or (self.Layer.LAYTYP == LayerTypeEnum.EQUAL_PATH_LENGTH) #The layer derivatives do not include the change of the heights for LAYTYP=3
+            analytical_gradient is False # If analytical gradients are turned off, gradients are all calculated numerically
+            or (
+                (self.Scatter.ISCAT == ScatteringCalculationModeEnum.MULTIPLE_SCATTERING) 
+                and (not full_gradients)
+            ) # Multiple scattering gradients only with nemesisfmg
+            or (
+                (self.Scatter.ISCAT != ScatteringCalculationModeEnum.MULTIPLE_SCATTERING) 
+                and (self.Scatter.ISCAT != ScatteringCalculationModeEnum.THERMAL_EMISSION)
+            ) # Other scattering calculations: gradients calculated numerically
+            or (
+                self.Layer.LAYTYP == LayerTypeEnum.EQUAL_PATH_LENGTH
+            ) #The layer derivatives do not include the change of the heights for LAYTYP=3
         ):
             sv_numerical_grads = np.ones((state_vector.size,), dtype=bool)
         else:
@@ -2388,12 +2387,12 @@ class ForwardModel_0(DumpStrMixin):
             #(the most expensive part) uses NCores threads
             self.scattering_threads = NCores if NCores is not None else 1
             try:
-                SPECMOD,dSPECMOD = nemesis_grad_ method()
+                SPECMOD,dSPECMOD = nemesis_grad_method()
             finally:
                 self.scattering_threads = 1
         
             self.Measurement.pack_array_by_geom(SPECMOD, out=YN)
-            KK[:,analytical_grad_idxs] = self.Measurement.pack_array_by_geom(dSPECMOD)[:, analytical_grad_idxs]
+            KK[:,analytical_grad_idxs] = self.Measurement.pack_array_by_geom(dSPECMOD)[..., analytical_grad_idxs]
             state_vector_calc_complete = True
         
         
@@ -2401,8 +2400,9 @@ class ForwardModel_0(DumpStrMixin):
         if numerical_grad_idxs.size >= 1:
         
             YN_pertrubations = np.zeros((self.Measurement.NY, numerical_grad_idxs.size), dtype=float)
-        
-            # If we have not yet got the state vector calculation, add it to the gradients to the list of calculations
+            
+            # Construct the list of calculations.
+            # If we have not yet got the state vector calculation, remember to add it to the list of calculations
             n_calcs = numerical_grad_idxs.size + (0 if state_vector_calc_complete else 1)
             n_cores = NCores if NCores is not None else 1
             job_pool_size = min(n_calcs, n_cores)
@@ -2426,6 +2426,8 @@ class ForwardModel_0(DumpStrMixin):
                 job_arg_list.append(
                     (sv_idx, result_idx, state_vector_perturbations[sv_idx], static_kwargs)
                 )
+            
+            # At this point we have the list of calculations we want to perform (in `job_arg_list`)
             
             n_tasks = len(job_arg_list)
             _lgr.info(f'{n_tasks=}')
@@ -2452,10 +2454,6 @@ class ForwardModel_0(DumpStrMixin):
             
             _lgr.info(f'{KK.shape=} {YN_pertrubations.shape=} {YN.shape=} {self.Variables.DSTEP.shape=}')
             KK[:,numerical_grad_idxs] = (YN_pertrubations - YN[:,None]) / self.Variables.DSTEP[None,numerical_grad_idxs]
-        
-        
-        
-        
         
         return YN, KK
 
@@ -4150,7 +4148,7 @@ class ForwardModel_0(DumpStrMixin):
         if self.optical_gradients:
             self.extra_rows['pops'] = sorted({rec['idust'] for rec in self.optical_gradients})
         for idust in self.extra_rows['pops']:
-            dTAUK = self.LayerX.CONT[LAYINC,idust] * SQ_CM_TO_SQ_METER * SCALE     #(NLAYIN,NPATH)
+            dTAUK = self.LayerX.CONT[LAYINC,idust] * cm2_to_m2 * SCALE     #(NLAYIN,NPATH)
             self.extra_rows['kext'].append(NPAR + len(rows))
             rows.append(np.broadcast_to(dTAUK, dTAUTOT_LAYINC.shape[0:2] + dTAUK.shape))
 
@@ -5885,7 +5883,7 @@ class ForwardModel_0(DumpStrMixin):
             extra = self.extra_rows
             if extra is not None:
                 for irow, icont in zip(extra['ksca'], extra['pops']):
-                    d[:, :, irow, :] += dI_cl[:, :, :, icont] * (Layer.CONT[lay, icont] * SQ_CM_TO_SQ_METER)[None, None, :]
+                    d[:, :, irow, :] += dI_cl[:, :, :, icont] * (Layer.CONT[lay, icont] * cm2_to_m2)[None, None, :]
             #Planck function
             d[:, :, NVMR, :] += dI_bb * dBBdT[:, lay][:, None, :]
             #Lower boundary
@@ -6682,14 +6680,14 @@ def calc_tau_rayleighls_gas(ISPACE,WAVEC,ID,ISO,VMR,TOTAM):
 
     #Scattering cross section of each of the four gases (as in calc_tau_rayleighls)
     if ISPACE==WaveUnitEnum.Wavenumber_cm:
-        wl = 1./WAVEC * CM_TO_MICRON
+        wl = 1./WAVEC * cm_to_um
     else:
         wl = WAVEC
     A = np.array((13.58e-5, 3.48e-5, 37.0e-5, 37.0e-5))
     B = np.array((7.52e-3,  2.3e-3, 12.0e-3, 12.0e-3))
     D = np.array((0.0221,   0.025,    .0922, .0922))
-    loschpm3 = 2.687e19 / CUBIC_CM_TO_CUBIC_MICRON
-    fact = 8.0*(np.pi**3.0)/(3.0*(wl**4.0)*(loschpm3**2.0)) * SQ_MICRON_TO_SQ_CM * SQ_CM_TO_SQ_METER
+    loschpm3 = 2.687e19 / cm3_to_um3
+    fact = 8.0*(np.pi**3.0)/(3.0*(wl**4.0)*(loschpm3**2.0)) * um2_to_cm2 * cm2_to_m2
     sigma = np.zeros((4, NWAVE))
     for j in range(4):
         nr = 1.0 + A[j]*(1.0+B[j]/wl**2.)

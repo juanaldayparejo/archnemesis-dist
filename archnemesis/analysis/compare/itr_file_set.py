@@ -76,7 +76,7 @@ class ItrFileSet:
 			phi_history = np.array([x.PHI for x in iter_set])
 			ax.plot(iter_num, phi_history, label=f'{self.itr_paths[i].parent.stem}', c=colors[i], alpha=0.6)
 			ax.axvline(itr, color='black', ls='--', alpha=0.3)
-		ax.legend()
+		#ax.legend()
 		ax.set_yscale('log')
 		
 		
@@ -95,7 +95,8 @@ class ItrFileSet:
 			itr_state_vector = np.array(iter_set[itr].XN)
 			#print(f'{i=} {itr_state_vector=}')
 			ax.plot(itr_state_vector, label=f'{self.itr_paths[i].parent.stem}', c=colors[i], alpha=0.6)
-		ax.legend()
+		ax.plot(np.array(iter_set[0].XA), label='apriori', linestyle=':', c='black', alpha=0.3)
+		#ax.legend()
 		
 		
 		ax = next(axes_iter)
@@ -107,7 +108,7 @@ class ItrFileSet:
 				continue
 			itr_spectra = np.array(iter_set[itr].YN)
 			ax.plot(itr_spectra, label=f'{self.itr_paths[i].parent.stem}', c=colors[i], alpha=0.6)
-		ax.legend()
+		#ax.legend()
 		
 		
 		

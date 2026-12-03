@@ -1706,8 +1706,12 @@ class Spectroscopy_0(DumpStrMixin):
 
         if self.ILBL!=SpectralCalculationModeEnum.LINE_BY_LINE_RUNTIME:
 
-            self.NWAVE = len(iwaves)
-            self.WAVE = self.WAVE[iwaves]
+            try:
+                self.thaw_attrs('NWAVE', 'WAVE')
+                self.NWAVE = len(iwaves)
+                self.WAVE = self.WAVE[iwaves]
+            finally:
+                self.freeze_attrs('NWAVE', 'WAVE')
 
             if self.ONLINE is False:
                 #Tables must be read and stored on memory

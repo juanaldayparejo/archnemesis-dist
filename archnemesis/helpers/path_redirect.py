@@ -7,7 +7,7 @@ class PathRedirectList:
 		self._raw_paths = [x for x in values]
 	
 	def _get_redirected_path(self, path : str | tuple[str,...]) -> str | tuple[str,...]:
-		if isinstance(path, tuple):
+		if isinstance(path, (list,tuple)):
 			return tuple(self._get_redirected_path(p) for p in path)
 		else:
 			for k in self._path_redirects.keys():

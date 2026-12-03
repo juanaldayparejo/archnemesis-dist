@@ -1636,21 +1636,43 @@ class Measurement_0(DumpStrMixin):
 
         self.SE += np.diag(fmerrx**2)
 
-    def pack_array_by_geom(self, a, out=None) -> np.ndarray:
+    def pack_array_by_geom(
+            self, 
+            a : np.ndarray, # [max(NCONV), NGEOM, *SHAPE] The array to pack
+            out : None | np.ndarray = None, # [NY, *SHAPE] The output array to pack `a` into (if None, will be created)
+            data_axis_idx : int = 0, # The index of the data axis (where `max(NCONV)` is in `a` and where `NY` is in `out`)
+            geom_axis_idx : int = 1, # The index of the geometry axis (where `NGEOM` is in `a`)
+    ) -> np.ndarray: # [NY, *SHAPE]
+        a_view = np.moveaxis(a, (data_axis_idx, geom_axis_idx), (0,1))
         if out is None:
-            out = np.zeros((self.NY,*a.shape[1:]), dtype=a.dtype)
+            out = np.moveaxis(np.zeros((self.NY,*a_view.shape[2:]), dtype=a.dtype), (0,), (data_axis_idx,))
+        
+        out_view = np.moveaxis(out, (data_axis_idx,), (0,))
+        
+        _lgr.info(f'{out_view.shape=} {a_view.shape=}')
         i = 0
         for igeom in range(self.NGEOM):
-            out[i:i+self.NCONV[igeom],...] = a[:self.NCONV[igeom],igeom,...]
+            out_view[i:i+self.NCONV[igeom],...] = a_view[:self.NCONV[igeom],igeom,...]
             i += self.NCONV[igeom]
         return out
     
-    def split_array_by_geom(self, b, out=None) -> np.ndarray:
+    def split_array_by_geom(
+            self, 
+            b : np.ndarray, # [NY, *SHAPE] The array to split up.
+            out : None | np.ndarray = None, # [max(NCONV), NGEOM, *SHAPE] The array to split `b` into (if None, will be created)
+            data_axis_idx : int = 0, # The index of the data axis (where `NY` is in `b`, and where `max(NCONV)` is in `out`)
+            geom_axis_idx : int = 1, # The index of the geomtry axis (where `NGEOM` will be in `out`)
+    ) -> np.ndarray: # [max(NCONV), NGEOM, *SHAPE]
+        b_view = np.moveaxis(b, (data_axis_idx,), (0,))
+    
         if out is None:
-            out = np.zeros((int(np.max(self.NCONV)), self.NGEOM, *b.shape[1:]), dtype=b.dtype)
+            out = np.moveaxis(np.zeros((int(np.max(self.NCONV)), self.NGEOM, *b_view.shape[1:]), dtype=b.dtype), (0,1,), (data_axis_idx, geom_axis_idx))
+        
+        out_view = np.moveaxis(out, (data_axis_idx, geom_axis_idx), (0,1))
+            
         i = 0
         for igeom in range(self.NGEOM):
-            out[:self.NCONV[igeom], igeom,...] = b[i:i+self.NCONV[igeom],...]
+            out_view[:self.NCONV[igeom], igeom,...] = b_view[i:i+self.NCONV[igeom],...]
             i += self.NCONV[igeom]
         return out
 
@@ -2668,9 +2690,6 @@ class Measurement_0(DumpStrMixin):
         dSPECONV : 2D or 3D array (NCONV,NGEOM,NX)
             Convolved gradients with the instrument lineshape
         """
-
-        import os.path
-        from scipy import interpolate
 
         nstep = 20
         NWAVE = len(Wave)
