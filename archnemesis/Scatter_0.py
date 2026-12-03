@@ -21,14 +21,16 @@
 from archnemesis.enum import (
     WaveUnitEnum,
     ScatteringCalculationModeEnum,
-    RayleighScatteringModeEnum,  
-    AerosolPhaseFunctionCalculationModeEnum
+    RayleighScatteringModeEnum,
+    AerosolPhaseFunctionCalculationModeEnum,
+    DoublingStartLayerEnum,
 )
 import numpy as np
 import matplotlib.pyplot as plt
 
 
 from archnemesis.helpers import h5py_helper
+from scipy.integrate import trapezoid
 
 from ._DumpStrMixin import DumpStrMixin
 
@@ -58,6 +60,7 @@ class Scatter_0(DumpStrMixin):
         ISCAT=ScatteringCalculationModeEnum.THERMAL_EMISSION,
         IRAY=RayleighScatteringModeEnum.NOT_INCLUDED,
         IMIE=AerosolPhaseFunctionCalculationModeEnum.HENYEY_GREENSTEIN,
+        IDOUBLE=DoublingStartLayerEnum.PADE,
         NMU=5, NF=2, NPHI=101, NDUST=0,
         SOL_ANG=0.0, EMISS_ANG=0.0, AZI_ANG=0.0,
         NTHETA=None, THETA=None):
@@ -88,6 +91,10 @@ class Scatter_0(DumpStrMixin):
             (0) Phase function is computed from the associated Henyey-Greenstein parameters stored in G1,G2
             (1) Phase function is computed from the Mie-Theory parameters stored in PHASE
             (3) Phase function is computed from the Legendre Polynomials stored in WLPOL
+        @param IDOUBLE int,
+            Flag indicating how the initial layer of the adding-doubling calculation is computed (only relevant for ISCAT>0):
+            (0) Single-scattering layer of optical depth TAU*2**-(INT(LOG2(TAU))+16), as in NEMESIS
+            (1) Pade approximation of the exact solution of a thin layer (default; faster and more accurate)
         @param NDUST: int,
             Number of aerosol populations included in the atmosphere
         @param NMU: int,
@@ -230,13 +237,15 @@ class Scatter_0(DumpStrMixin):
         self._iscat = None
         self._iray = None
         self._imie = None
-        
+        self._idouble = None
+
         # set property values
         self.ISPACE = ISPACE
         self.ISCAT = ISCAT
         self.IRAY = IRAY
         self.IMIE = IMIE
-    
+        self.IDOUBLE = IDOUBLE
+
     @property
     def ISPACE(self):
         return self._ispace
@@ -268,6 +277,14 @@ class Scatter_0(DumpStrMixin):
     @IMIE.setter
     def IMIE(self, value):
         self._imie = AerosolPhaseFunctionCalculationModeEnum(value)
+
+    @property
+    def IDOUBLE(self):
+        return self._idouble
+
+    @IDOUBLE.setter
+    def IDOUBLE(self, value):
+        self._idouble = DoublingStartLayerEnum(value)
     
     
 
@@ -288,6 +305,8 @@ class Scatter_0(DumpStrMixin):
             'IRAY must be RayleighScatteringMode enum'
         assert isinstance(self.IMIE, AerosolPhaseFunctionCalculationModeEnum), \
             'IMIE must be AerosolPhaseFunctionCalculationMode enum'
+        assert isinstance(self.IDOUBLE, DoublingStartLayerEnum), \
+            'IDOUBLE must be DoublingStartLayerEnum enum'
 
         assert np.issubdtype(type(self.NMU), np.integer) == True , \
             'NMU must be int'
@@ -392,7 +411,12 @@ class Scatter_0(DumpStrMixin):
             dset = h5py_helper.store_data(grp, 'IMIE', int(self.IMIE))
             dset.attrs['title'] = "Aerosol scattering phase function type"
             dset.attrs['type'] = self.IMIE.name.replace('_', ' ').title()
-            
+
+            #Writing the method for the initial layer of the adding-doubling calculation
+            dset = h5py_helper.store_data(grp, 'IDOUBLE', int(self.IDOUBLE))
+            dset.attrs['title'] = "Initial layer of the adding-doubling calculation"
+            dset.attrs['type'] = self.IDOUBLE.name.replace('_', ' ').title()
+
             #Writing some of the scattering calculation parameters
             dset = h5py_helper.store_data(grp, 'NMU', self.NMU)
             dset.attrs['title'] = "Number of polar angles for multiple scattering calculation"
@@ -488,6 +512,7 @@ class Scatter_0(DumpStrMixin):
                 self.ISCAT = h5py_helper.retrieve_data(f, 'Scatter/ISCAT', lambda x:  ScatteringCalculationModeEnum(np.int32(x)))
                 self.IRAY = h5py_helper.retrieve_data(f, 'Scatter/IRAY', lambda x:  RayleighScatteringModeEnum(np.int32(x)))
                 self.IMIE = h5py_helper.retrieve_data(f, 'Scatter/IMIE', lambda x:  AerosolPhaseFunctionCalculationModeEnum(np.int32(x)))
+                self.IDOUBLE = h5py_helper.retrieve_data(f, 'Scatter/IDOUBLE', lambda x:  DoublingStartLayerEnum(np.int32(x)), default=DoublingStartLayerEnum.PADE)
                 self.NMU = h5py_helper.retrieve_data(f, 'Scatter/NMU', np.int32)
                 self.NF = h5py_helper.retrieve_data(f, 'Scatter/NF', np.int32)
                 self.NPHI = h5py_helper.retrieve_data(f, 'Scatter/NPHI', np.int32)
@@ -1111,7 +1136,7 @@ class Scatter_0(DumpStrMixin):
         phase = self.calc_phase(Theta,self.WAVE)
         
         #Integrating phase function
-        total = 2 * np.pi * np.trapezoid(phase, -np.cos(Theta/180.*np.pi),axis=1)
+        total = 2 * np.pi * trapezoid(phase, -np.cos(Theta/180.*np.pi),axis=1)
         
         _lgr.info('Normalisation of phase function should be 1.0')
         _lgr.info(f'Minimum integral of phase function is  {(total.min())}')
@@ -1238,6 +1263,25 @@ class Scatter_0(DumpStrMixin):
     
     ###########################################################################################################################
 
+    def allocate_phase_arrays(self):
+        """
+        Allocate (with zeros) the arrays of the phase function representation selected by IMIE if they are not
+        defined yet: F, G1, G2 (NWAVE,NDUST) for IMIE=0, PHASE (NWAVE,NTHETA,NDUST) for IMIE=1 and
+        WLPOL (NWAVE,NLPOL,NDUST) for IMIE=2
+        """
+        if self.IMIE == AerosolPhaseFunctionCalculationModeEnum.HENYEY_GREENSTEIN:
+            for name in ('F', 'G1', 'G2'):
+                if getattr(self, name) is None:
+                    setattr(self, name, np.zeros((self.NWAVE, self.NDUST)))
+        elif self.IMIE == AerosolPhaseFunctionCalculationModeEnum.MIE_THEORY:
+            if self.PHASE is None:
+                self.PHASE = np.zeros((self.NWAVE, self.NTHETA, self.NDUST))
+        elif self.IMIE == AerosolPhaseFunctionCalculationModeEnum.LEGENDRE_POLYNOMIALS:
+            if self.WLPOL is None:
+                self.WLPOL = np.zeros((self.NWAVE, self.NLPOL, self.NDUST))
+
+    ###########################################################################################################################
+
     def makephase(self, idust, iscat, pars, rs=None):
         """
         Function to calculate the extinction coefficient, single scattering albedo and phase functions
@@ -1347,10 +1391,10 @@ class Scatter_0(DumpStrMixin):
         
         #Normalising the phase function to 1
         phas /= 4. * np.pi
-        phas[iord,:] = phas[:,:]
+        phas[iord,:] = phas.copy()      #(phas[iord,:] = phas overlaps and scrambles the rows for a wavenumber grid)
         
         #Checking that the normalisation is correct (should be 1)    
-        total = 2 * np.pi * np.trapezoid(phas, -np.cos(self.THETA/180.*np.pi),axis=1)
+        total = 2 * np.pi * trapezoid(phas, -np.cos(self.THETA/180.*np.pi),axis=1)
         _lgr.info('Normalisation of phase function should be 1.0')
         _lgr.info(f'Minimum integral of phase function is {total.min()}')
         _lgr.info(f'Maximum integral of phase function is {total.max()}')
@@ -1370,6 +1414,7 @@ class Scatter_0(DumpStrMixin):
             #Fitting a double HG function to the phase function
             #subfithgm requires the phase function normalised at 4pi
             f, g1, g2, rms = subfithgm(thetax, phas*4.*np.pi)
+            self.allocate_phase_arrays()
             
             self.F[:,idust] = f[:]
             self.G1[:,idust] = g1[:]
@@ -1382,11 +1427,13 @@ class Scatter_0(DumpStrMixin):
             for it in range(self.NTHETA):
                 iss = np.where(thetax==self.THETA[it])[0][0]
                 phas2[:,it] = phas[:,iss]
-            
+
+            self.allocate_phase_arrays()
             self.PHASE[:,:,idust] = phas2[:,:]
-            
+
         elif self.IMIE==2: #Phase function defined with the weights of Legendre polynomials
-            
+
+            self.allocate_phase_arrays()
             for iwave in range(self.NWAVE):
                 self.WLPOL[iwave,:,idust], stats = L.legfit(np.cos(thetax/180.*np.pi),phas[iwave,:],self.NLPOL-1,full=True)
                 
@@ -2174,9 +2221,14 @@ def henyey(alpha, f, g1, g2):
 @njit(fastmath=True)
 def kk_new_sub(vi, k, vm, nm):
     '''
-    Calculates real part of refractive index, given a wavelength grid, 
+    Calculates real part of refractive index, given a wavelength grid,
     imaginary refractive index on this grid, and the real refractive
     index at a reference wavelength.
+
+    The grid must be in wavelength. NEMESIS kk_new_sub.f uses the same expression on a wavenumber grid with
+    nm + 2/pi*sum: changing the variable from wavenumber to wavelength changes the sign of the integral (the extra
+    term that appears is independent of the wavelength and cancels with the reference). Applied on a wavenumber
+    grid, this function gives the variation of n with the opposite sign.
     '''
     
     npoints = len(vi)

@@ -37,6 +37,7 @@ class Model446(PreRTModelBase):
         coefficients tabulated in a look-up table
     """
     id : int = 446
+    optical_properties_only: bool = True        # changes the optical properties of the aerosols only
 
     def __init__(
             self, 

@@ -161,119 +161,108 @@ class Model32(PreRTModelBase):
         scale = R * atm.T / (atm.MOLWT * atm.GRAV)   #scale height (m)
         rho = atm.calc_rho()*1e-3    #density (kg/m3)
 
-        #This gradient is calcualted numerically (in this function) as it is too hard otherwise
-        xprof = np.zeros(atm.NP)
-        #npar = atm.NVMR+2+atm.NDUST
+        #Profile and its analytic derivatives with respect to ln(tau), ln(frac_scale_height) and ln(p_ref)
+        #(rows 0, 1 and 2 of xmap). Each quantity X is carried with Xg = dX/d(ln fsh) and Xp = dX/d(ln p_ref).
+
+        #Getting the altitude level based on the pressure/height relation
+        isort = np.argsort(atm.P)
+        psort = atm.P[isort]/101325.
+        hsort = atm.H[isort]
+        hknee = np.interp(p_ref,psort,hsort)  #metres
+        ip = np.searchsorted(psort,p_ref)
+        if (ip > 0) and (ip < len(psort)):
+            dhknee = p_ref * (hsort[ip]-hsort[ip-1]) / (psort[ip]-psort[ip-1])   #d(hknee)/d(ln p_ref)
+        else:
+            dhknee = 0.0   #outside the profile hknee is held at the end value
+
+        #Initialising some arrays
+        ND = np.zeros(atm.NP)   #Dust density (m-3)
+        NDg = np.zeros(atm.NP)
+        NDp = np.zeros(atm.NP)
+        OD = np.zeros(atm.NP)   #Column density (m-2)
+        ODg = np.zeros(atm.NP)
+        ODp = np.zeros(atm.NP)
+
+        #Finding the levels in the atmosphere that span p_ref
+        jknee = -1
+        for j in range(atm.NP-1):
+            if((atm.P[j]/101325. >= p_ref) & (atm.P[j+1]/101325.< p_ref)):
+                jknee = j
+
+
+        if jknee < 0:
+            jknee = 0
+
+        #Calculating cloud density at the first level occupied by the cloud
+        delh = atm.H[jknee+1] - hknee   #metres
+        xfac0 = 0.5 * (scale[jknee]+scale[jknee+1]) * frac_scale_height  #metres
+        ND[jknee+1] = np.exp(-delh/xfac0)
+        NDg[jknee+1] = ND[jknee+1] * delh/xfac0
+        NDp[jknee+1] = ND[jknee+1] * dhknee/xfac0
+
+
+        delh = hknee - atm.H[jknee]  #metres
+        xf = 1000.  #The cloud below is set to decrease with a scale height of 1 km
+        ND[jknee] = np.exp(-delh/xf)
+        NDp[jknee] = -ND[jknee] * dhknee/xf
+
+        #Calculating the cloud density above this level
+        for j in range(jknee+2,atm.NP):
+            delh = atm.H[j] - atm.H[j-1]
+            xfac = scale[j] * frac_scale_height
+            efac = np.exp(-delh/xfac)
+            ND[j] = ND[j-1] * efac
+            NDg[j] = (NDg[j-1] + ND[j-1]*delh/xfac) * efac
+            NDp[j] = NDp[j-1] * efac
+
+        #Calculating the cloud density below this level
+        for j in range(0,jknee):
+            delh = atm.H[jknee] - atm.H[j]
+            xf = 1000.    #The cloud below is set to decrease with a scale height of 1 km
+            ND[j] = np.exp(-delh/xf)
+
+        #Now we integrate the optical thickness (calculate column density essentially)
+        xfac = scale[atm.NP-1] * frac_scale_height * 1.0e2   #the factor 1.0e2 is for converting from m to cm
+        OD[atm.NP-1] = ND[atm.NP-1] * xfac
+        ODg[atm.NP-1] = (NDg[atm.NP-1] + ND[atm.NP-1]) * xfac
+        ODp[atm.NP-1] = NDp[atm.NP-1] * xfac
+        for j in range(atm.NP-2,-1,-1):
+            if j>jknee:
+                xfac = scale[j] * frac_scale_height * 1.0e2
+                OD[j] = OD[j+1] + (ND[j] - ND[j+1]) * xfac
+                ODg[j] = ODg[j+1] + (NDg[j] - NDg[j+1] + ND[j] - ND[j+1]) * xfac
+                ODp[j] = ODp[j+1] + (NDp[j] - NDp[j+1]) * xfac
+            elif j==jknee:
+                xfac = xfac0 * 1.0e2
+                OD[j] = OD[j+1] + (1. - ND[j+1]) * xfac
+                ODg[j] = ODg[j+1] + (-NDg[j+1] + 1. - ND[j+1]) * xfac
+                ODp[j] = ODp[j+1] - NDp[j+1] * xfac
+                xfac = 1000. * 1.0e2
+                OD[j] = OD[j] + (1.0 - ND[j]) * xfac
+                ODp[j] = ODp[j] - NDp[j] * xfac
+            else:
+                xfac = 1000. * 1.0e2
+                OD[j] = OD[j+1] + (ND[j+1]-ND[j]) * xfac
+                ODg[j] = ODg[j+1]
+                ODp[j] = ODp[j+1] + NDp[j+1] * xfac
+
+        ODX = OD[0]
+
+        #Specific density (particles per gram of atm), normalised to tau
+        Q = ND / rho / 1.0e3 * tau / ODX
+        Qg = (NDg/ODX - ND*ODg[0]/ODX**2.) / rho / 1.0e3 * tau
+        Qp = (NDp/ODX - ND*ODp[0]/ODX**2.) / rho / 1.0e3 * tau
+
         xmap = np.zeros((3,atm.NP))
-        for itest in range(4):
+        xmap[0,:] = Q    #d/d(ln tau)
+        xmap[1,:] = Qg   #d/d(ln frac_scale_height)
+        xmap[2,:] = Qp   #d/d(ln p_ref)
 
-            xdeep = tau
-            xfrac_scale_height = frac_scale_height
-            pknee = p_ref
-            if itest==0:
-                pass
-            elif itest==1: #For calculating the gradient wrt tau
-                dx = 0.05 * np.log(tau)  #In the state vector this variable is passed in log-scale
-                if dx==0.0:
-                    dx = 0.1
-                xdeep = np.exp( np.log(tau) + dx )
-            elif itest==2: #For calculating the gradient wrt frac_scale_height
-                dx = 0.05 * np.log(frac_scale_height)  #In the state vector this variable is passed in log-scale
-                if dx==0.0:
-                    dx = 0.1
-                xfrac_scale_height = np.exp( np.log(frac_scale_height) + dx )
-            elif itest==3: #For calculating the gradient wrt p_ref
-                dx = 0.05 * np.log(p_ref) #In the state vector this variable is passed in log-scale
-                if dx==0.0:
-                    dx = 0.1
-                pknee = np.exp( np.log(p_ref) + dx )
-
-            #Getting the altitude level based on the pressure/height relation
-            isort = np.argsort(atm.P)
-            hknee = np.interp(pknee,atm.P[isort]/101325.,atm.H[isort])  #metres
-
-            #Initialising some arrays
-            ND = np.zeros(atm.NP)   #Dust density (m-3)
-            OD = np.zeros(atm.NP)   #Column density (m-2)
-            Q = np.zeros(atm.NP)    #Specific density (particles/gram of atmosphere)
-
-
-            #Finding the levels in the atmosphere that span pknee
-            jknee = -1
-            for j in range(atm.NP-1):
-                if((atm.P[j]/101325. >= pknee) & (atm.P[j+1]/101325.< pknee)):
-                    jknee = j
-
-
-            if jknee < 0:
-                jknee = 0
-
-            #Calculating cloud density at the first level occupied by the cloud
-            delh = atm.H[jknee+1] - hknee   #metres
-            xfac = 0.5 * (scale[jknee]+scale[jknee+1]) * xfrac_scale_height  #metres
-            ND[jknee+1] = np.exp(-delh/xfac)
-
-
-            delh = hknee - atm.H[jknee]  #metres
-            xf = 1000.  #The cloud below is set to decrease with a scale height of 1 km
-            ND[jknee] = np.exp(-delh/xf)
-
-            #Calculating the cloud density above this level
-            for j in range(jknee+2,atm.NP):
-                delh = atm.H[j] - atm.H[j-1]
-                xfac = scale[j] * xfrac_scale_height
-                ND[j] = ND[j-1] * np.exp(-delh/xfac)
-
-            #Calculating the cloud density below this level
-            for j in range(0,jknee):
-                delh = atm.H[jknee] - atm.H[j]
-                xf = 1000.    #The cloud below is set to decrease with a scale height of 1 km
-                ND[j] = np.exp(-delh/xf)
-
-            #Now that we have the initial cloud number density (m-3) we can just divide by the mass density to get specific density
-            Q[:] = ND[:] / rho[:] / 1.0e3 #particles per gram of atm
-
-            #Now we integrate the optical thickness (calculate column density essentially)
-            OD[atm.NP-1] = ND[atm.NP-1] * (scale[atm.NP-1] * xfrac_scale_height * 1.0e2)  #the factor 1.0e2 is for converting from m to cm
-            #jfrac_scale_height = -1
-            for j in range(atm.NP-2,-1,-1):
-                if j>jknee:
-                    delh = atm.H[j+1] - atm.H[j]   #m
-                    xfac = scale[j] * xfrac_scale_height
-                    OD[j] = OD[j+1] + (ND[j] - ND[j+1]) * xfac * 1.0e2
-                elif j==jknee:
-                    delh = atm.H[j+1] - hknee
-                    xfac = 0.5 * (scale[j]+scale[j+1])*xfrac_scale_height
-                    OD[j] = OD[j+1] + (1. - ND[j+1]) * xfac * 1.0e2
-                    xfac = 1000.
-                    OD[j] = OD[j] + (1.0 - ND[j]) * xfac * 1.0e2
-                else:
-                    delh = atm.H[j+1] - atm.H[j]
-                    xfac = 1000.
-                    OD[j] = OD[j+1] + (ND[j+1]-ND[j]) * xfac * 1.0e2
-
-            ODX = OD[0]
-
-            #Now we normalise the specific density profile
-            #This should be done later to make this totally secure
-            for j in range(atm.NP):
-                OD[j] = OD[j] * xdeep / ODX
-                ND[j] = ND[j] * xdeep / ODX
-                Q[j] = Q[j] * xdeep / ODX
-                if Q[j]>1.0e10:
-                    Q[j] = 1.0e10
-                if Q[j]<1.0e-36:
-                    Q[j] = 1.0e-36
-
-                #if ND[j]>1.0e10:
-                #    ND[j] = 1.0e10
-                #if ND[j]<1.0e-36:
-                #    ND[j] = 1.0e-36
-
-            if itest==0:  #First iteration, using the values in the state vector
-                xprof[:] = Q[:]
-            else:  #Next iterations used to calculate the derivatives
-                xmap[itest-1,:] = (Q[:] - xprof[:])/dx
+        #Limits on the specific density (the profile is held constant where they apply)
+        iclip = (Q > 1.0e10) | (Q < 1.0e-36)
+        Q = np.clip(Q, 1.0e-36, 1.0e10)
+        xmap[:,iclip] = 0.0
+        xprof = Q
 
         #Now updating the atmosphere class with the new profile
         atm.DUST[:,atm_profile_idx] = xprof[:]
@@ -436,6 +425,9 @@ class Model32(PreRTModelBase):
             *self.get_parameter_values_from_state_vector(forward_model.Variables.XN, forward_model.Variables.LX)
         )
         
+        #State vector element holding tau, needed for the gradients of the renormalisation in calc_tau_dust
+        atm.DUST_RENORMALISATION_IX[atm_profile_idx] = self.state_vector_start
+
         forward_model.AtmosphereX = atm
         xmap[self.state_vector_slice, ipar, 0:atm.NP] = xmap1
         

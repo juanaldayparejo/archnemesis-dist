@@ -92,10 +92,12 @@ def retrieval_nemesis(
     ######################################################
     ######################################################
     #    RUN FORWARD MODEL ONLY IF NITER < 0
+    #    (NITER = 0 goes through coreretOE, which computes the
+    #    Jacobian and error matrices without iterating, as in Fortran)
     ######################################################
     ######################################################
-    if Retrieval.NITER <= 0:
-        _lgr.info('Only running forward model as NITER <= 0')
+    if Retrieval.NITER < 0:
+        _lgr.info('Only running forward model as NITER < 0')
         
         retrieval_method = None
         
@@ -146,12 +148,12 @@ def retrieval_nemesis(
         Retrieval.edit_SA(Variables.SA)
         Retrieval.edit_XA(Variables.XA)
         
-        Retrieval.edit_KK(np.full((Retrieval.NY, Retrieval.NX), fill_value=np.nan))
-        Retrieval.DD = np.full((Retrieval.NX, Retrieval.NY), fill_value=np.nan)
-        Retrieval.AA = np.full((Retrieval.NX, Retrieval.NX), fill_value=np.nan)
-        Retrieval.SM = np.full((Retrieval.NX, Retrieval.NX), fill_value=np.nan)
-        Retrieval.SN = np.full((Retrieval.NX, Retrieval.NX), fill_value=np.nan)
-        Retrieval.ST = np.full((Retrieval.NX, Retrieval.NX), fill_value=np.nan)
+        Retrieval.edit_KK(np.zeros((Retrieval.NY, Retrieval.NX)))
+        Retrieval.DD = np.zeros((Retrieval.NX, Retrieval.NY))
+        Retrieval.AA = np.zeros((Retrieval.NX, Retrieval.NX))
+        Retrieval.SM = np.zeros((Retrieval.NX, Retrieval.NX))
+        Retrieval.SN = np.zeros((Retrieval.NX, Retrieval.NX))
+        Retrieval.ST = np.array(Variables.SA, copy=True) # errors stay as a priori for NITER < 0, as in Fortran
         
         if Measurement.SPECMOD is not None:
             if Retrieval.YN is None:
@@ -320,7 +322,7 @@ def retrieval_nemesis(
         if legacy_files is False:
             Retrieval.write_output_hdf5(runname,Variables)
         else:
-            Retrieval.write_cov(runname,Variables,pickle=False)
+            Retrieval.write_cov(runname,Variables,pickle=False,NPRO=Atmosphere.NP)
             Retrieval.write_mre(runname,Variables,Measurement)
             Retrieval.write_raw(runname,Variables,Atmosphere)
             

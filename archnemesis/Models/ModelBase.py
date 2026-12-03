@@ -54,6 +54,15 @@ class ModelBase(abc.ABC):
     """
     
     id : int = None # All "*ModelBase" classes that are not meant to be used should have an id of 'None'
+
+    #True for models that only change the optical properties of the aerosols in the Scatter class (cross sections,
+    #phase functions): their effect on the spectrum does not go through the atmospheric profiles (xmap)
+    optical_properties_only : bool = False
+
+    #True for models with optical_properties_only that also calculate the derivatives of the optical properties with
+    #respect to their state vector elements (appended to ForwardModel_0.optical_gradients in nemesisfmg); otherwise
+    #jacobian_nemesis calculates their Jacobian numerically
+    optical_gradients_available : bool = False
     
     @classmethod
     def to_string(cls):

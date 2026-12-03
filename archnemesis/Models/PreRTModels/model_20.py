@@ -196,9 +196,11 @@ class Model20(PreRTModelBase):
 
                 if xprof[j] < 1.0e-36:
                     xprof[j] = 1.0e-36
+                    xmap[:,j] = 0.0   #profile held at the floor value
 
             if atm.P[j] < ptrop_pa:
                 xprof[j] = 1.0e-36
+                xmap[:,j] = 0.0   #profile cut off above the tropopause
 
         #Updating atmosphere class
         if atm_profile_type == AtmosphericProfileTypeEnum.GAS_VOLUME_MIXING_RATIO:
@@ -247,7 +249,7 @@ class Model20(PreRTModelBase):
         pknee = float(s[0])
         ptrop = float(s[1])
         varparam[0] = pknee
-        varparam[0] = ptrop
+        varparam[1] = ptrop
 
         #Reading deep abundance
         s = f.readline().split()
@@ -275,7 +277,7 @@ class Model20(PreRTModelBase):
         if fsh>0.0:
             x0[ix] = np.log(fsh)
             lx[ix] = 1
-            inum[ix] = 1 #We take the derivatives analytically
+            inum[ix] = 0 #We take the derivatives analytically
             sx[ix,ix] = (efsh/fsh)**2.
         else:
             raise ValueError('error in read_apr (Model 1) :: fsh must be > 0')

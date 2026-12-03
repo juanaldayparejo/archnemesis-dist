@@ -68,9 +68,9 @@ class Model9(PreRTModelBase):
         # names and ordering when they are passed to the `self.calculate(...)` 
         # class method.
         self.parameters = (
-            ModelParameter('tau', slice(2,3), 'Total integrated column density of the cloud (aerosol)', r'$m^{-2}$'),
+            ModelParameter('tau', slice(0,1), 'Total opacity of the cloud (at the normalising wavelength of the cross sections)'),
             ModelParameter('frac_scale_height', slice(1,2), 'Fractional scale height (decays above `h_ref` zero below)', 'km'),
-            ModelParameter('h_ref', slice(0,1), 'Base height of cloud profile', 'km'),
+            ModelParameter('h_ref', slice(2,3), 'Base height of cloud profile', 'km'),
         )
         
         return
@@ -88,7 +88,7 @@ class Model9(PreRTModelBase):
             #   Index of the atmospheric profile we are altering (or None if the profile type does not have multiples)
             
             tau,
-            #   Total integrated column density of the cloud (m-2)
+            #   Total opacity of the cloud (the column is renormalised to tau in calc_tau_dust)
             
             fsh,
             #   Fractional scale height (km)
@@ -115,7 +115,7 @@ class Model9(PreRTModelBase):
 
                 atm :: Python class defining the atmosphere
 
-                tau :: Total integrated column density of the cloud (m-2)
+                tau :: Total opacity of the cloud (the column is renormalised to tau in calc_tau_dust)
 
                 fsh :: Fractional scale height (km)
 
@@ -151,76 +151,62 @@ class Model9(PreRTModelBase):
         #Calculating the actual atmospheric scale height in each level
         R = const.R
         scale = R * atm.T / (atm.MOLWT * atm.GRAV)   #scale height (m)
+        rho = atm.calc_rho()   #density of the atmosphere at each level
 
-        #This gradient is calcualted numerically (in this function) as it is too hard otherwise
-        xprof = np.zeros(atm.NP)
+        #Profile and its analytic derivatives with respect to ln(tau) and ln(fsh) (rows 0 and 1 of xmap).
+        #The profile depends on href only through which level is the first one above it, so there is no
+        #useful analytic derivative with respect to href (row 2 is left as zero); the derivative with respect
+        #to href is calculated numerically instead (inum=1 in from_apr_to_state_vector)
+        ND = np.zeros(atm.NP)    #Dust density (m-3), before normalisation
+        dND = np.zeros(atm.NP)   #d(ND)/d(ln fsh)
+
+        #Calculating the density in each level
+        jfsh = -1
+        if atm.H[0]/1.0e3>=href:
+            jfsh = 1
+            ND[0] = 1.
+
+        for jx in range(atm.NP-1):
+            j = jx + 1
+            delh = atm.H[j] - atm.H[j-1]
+            xfac = scale[j] * fsh
+
+            if atm.H[j]/1.0e3>=href:
+
+                if jfsh<0:
+                    ND[j]=1.0
+                    jfsh = 1
+                else:
+                    ND[j]=ND[j-1]*np.exp(-delh/xfac)
+                    dND[j]=(dND[j-1] + ND[j-1]*delh/xfac)*np.exp(-delh/xfac)
+
+
+        for j in range(atm.NP):
+            if(atm.H[j]/1.0e3<href):
+                if(atm.H[j+1]/1.0e3>=href):
+                    ffrac = (1.0 - (href*1.0e3-atm.H[j])/(atm.H[j+1]-atm.H[j]))
+                    ND[j] = ND[j] * ffrac
+                    dND[j] = dND[j] * ffrac
+                else:
+                    ND[j] = 0.0
+                    dND[j] = 0.0
+
+        #Calculating column density (m-2) by integrating the number density (m-3) over column (m)
+        #Note that when doing the layering, the total column density in the atmosphere might not be
+        #exactly the same as in tau due to misalignments at the boundaries of the cloud
+        totcol = simpson(ND,x=atm.H)
+        dtotcol = simpson(dND,x=atm.H)
+
+        #Specific density (particles per unit mass of atmosphere), as Q in subprofretg.f.
+        #The column is renormalised to tau in calc_tau_dust (DUST_RENORMALISATION), as gsetrad.f does
+        xprof = ND / totcol * tau / rho
+
         xmap = np.zeros([3,atm.NP])
-        for itest in range(4):
-
-            xdeep = tau
-            xfsh = fsh
-            hknee = href
-
-            if itest==0:
-                _ = 1
-            elif itest==1: #For calculating the gradient wrt tau
-                dx = 0.05 * np.log(tau)  #In the state vector this variable is passed in log-scale
-                if dx==0.0:
-                    dx = 0.1
-                xdeep = np.exp( np.log(tau) + dx )
-            elif itest==2: #For calculating the gradient wrt fsh
-                dx = 0.05 * np.log(fsh)  #In the state vector this variable is passed in log-scale
-                if dx==0.0:
-                    dx = 0.1
-                xfsh = np.exp( np.log(fsh) + dx )
-            elif itest==3: #For calculating the gradient wrt href
-                dx = 0.05 * href
-                if dx==0.0:
-                    dx = 0.1
-                hknee = href + dx
-
-            #Initialising some arrays
-            ND = np.zeros(atm.NP)   #Dust density (m-3)
-
-            #Calculating the density in each level
-            jfsh = -1
-            if atm.H[0]/1.0e3>=hknee:
-                jfsh = 1
-                ND[0] = 1.
-
-            for jx in range(atm.NP-1):
-                j = jx + 1
-                delh = atm.H[j] - atm.H[j-1]
-                xfac = scale[j] * xfsh
-
-                if atm.H[j]/1.0e3>=hknee:
-
-                    if jfsh<0:
-                        ND[j]=1.0
-                        jfsh = 1
-                    else:
-                        ND[j]=ND[j-1]*np.exp(-delh/xfac)
-
-
-            for j in range(atm.NP):
-                if(atm.H[j]/1.0e3<hknee):
-                    if(atm.H[j+1]/1.0e3>=hknee):
-                        ND[j] = ND[j] * (1.0 - (hknee*1.0e3-atm.H[j])/(atm.H[j+1]-atm.H[j]))
-                    else:
-                        ND[j] = 0.0
-
-            #Calculating column density (m-2) by integrating the number density (m-3) over column (m)
-            #Note that when doing the layering, the total column density in the atmosphere might not be
-            #exactly the same as in xdeep due to misalignments at the boundaries of the cloud
-            totcol = simpson(ND,x=atm.H)
-            ND = ND / totcol * xdeep
-
-            if itest==0:
-                xprof[:] = ND[:]
-            else:
-                xmap[itest-1,:] = (ND[:]-xprof[:])/dx
+        xmap[0,:] = xprof                                                    #d/d(ln tau)
+        xmap[1,:] = tau / rho * (dND/totcol - ND*dtotcol/totcol**2.)         #d/d(ln fsh)
 
         atm.DUST[0:atm.NP,atm_profile_idx] = xprof
+        atm.DUST_RENORMALISATION[atm_profile_idx] = tau   #the cloud opacity is tau
 
         return atm,xmap
 
@@ -262,7 +248,7 @@ class Model9(PreRTModelBase):
         if xdeep>0.0:
             x0[ix] = np.log(xdeep)
             lx[ix] = 1
-            #inum[ix] = 1
+            inum[ix] = 0   #analytical derivatives
         else:
             raise ValueError('error in read_apr() :: Parameter xdeep (total atmospheric aerosol column) must be positive')
 
@@ -274,7 +260,7 @@ class Model9(PreRTModelBase):
         if xfsh>0.0:
             x0[ix] = np.log(xfsh)
             lx[ix] = 1
-            #inum[ix] = 1
+            inum[ix] = 0   #analytical derivatives
         else:
             raise ValueError('error in read_apr() :: Parameter xfsh (cloud fractional scale height) must be positive')
 
@@ -284,7 +270,7 @@ class Model9(PreRTModelBase):
         ix = ix + 1
 
         x0[ix] = hknee
-        #inum[ix] = 1
+        inum[ix] = 1   #numerical derivatives (the profile only changes when href crosses a level)
         sx[ix,ix] = eknee**2.
 
         ix = ix + 1
@@ -340,6 +326,8 @@ class Model9(PreRTModelBase):
             *self.get_parameter_values_from_state_vector(forward_model.Variables.XN, forward_model.Variables.LX)
         )
         
+        #State vector element holding tau, needed for the gradients of the renormalisation in calc_tau_dust
+        atm.DUST_RENORMALISATION_IX[atm_profile_idx] = self.state_vector_start
         forward_model.AtmosphereX = atm
         xmap[self.state_vector_slice, ipar, 0:atm.NP] = xmap1
         

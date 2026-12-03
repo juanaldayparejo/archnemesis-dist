@@ -1241,7 +1241,7 @@ class Retrieval(DumpStrMixin):
 								component_writer(self.runname)
 							case "write_cov" :
 								_lgr.debug(f'Calling "{component_writer.__name__}"')
-								component_writer(self.runname, self.Variables)
+								component_writer(self.runname, self.Variables, NPRO=self.Atmosphere.NP)
 							case "write_mre" :
 								_lgr.debug(f'Calling "{component_writer.__name__}"')
 								component_writer(self.runname, self.Variables, self.Measurement)
@@ -1415,7 +1415,8 @@ class Retrieval(DumpStrMixin):
 			apriori : bool = False,
 			include_tau_gas : bool = True,
 			include_tau_dust : bool = True,
-			include_tau_cia : bool = True
+			include_tau_cia : bool = True,
+			include_telluric : bool = True,
 	) -> np.ndarray: # [NCONV, NGEOM]
 		"""
 			Run a forward model simulation
@@ -1454,6 +1455,10 @@ class Retrieval(DumpStrMixin):
 			forward_model_instance.Variables.XN = self.Variables.XA
 			forward_model_instance.Variables.SX = self.Variables.SA
 		
+		if include_telluric is not True:
+			if forward_model_instance.Telluric is not None:
+				Telluric_Spectroscopy = copy.deepcopy(forward_model_instance.Telluric.Spectroscopy)
+				forward_model_instance.Telluric.Spectroscopy = None
 
 		#Selecting the forward model type
 		nemesis_method = forward_model_instance.select_nemesis_fm(
@@ -1475,6 +1480,9 @@ class Retrieval(DumpStrMixin):
 		self.Layer = forward_model_instance.LayerX
 		self.Spectroscopy = forward_model_instance.SpectroscopyX
 		self.Measurement.edit_SPECMOD(modelled_spectra)
+		if include_telluric is not True:
+			if forward_model_instance.Telluric is not None:
+				self.Telluric.Spectroscopy = Telluric_Spectroscopy
 		
 		if isinstance(self.RetrievalEngine, ans.OptimalEstimation_0):
 			self._set_optimal_estimation_setup_from_measurement()
