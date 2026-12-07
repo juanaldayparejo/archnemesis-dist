@@ -92,10 +92,8 @@ def test_input_file_legacy_to_hdf5_conversion_does_not_alter_parameters():
     
     Exceptions:
         1) ans.Files.read_input_files(...) does not output a 'Telluric_0' instance, whereas ans.Files.read_input_files_hdf5(...) does.
-        2) 'Atmosphere_0.DUST_UNITS_FLAG' and 'Layer_0.DUST_UNITS_FLAG' are always different in HDF5 format vs LEGACY. 
-           HDF5 uses number density, whereas LEGACY uses mass density.
-        3) 'Spectroscopy_0.RUNNAME' is not used in HDF5 format (and is barely used in LEGACY format).
-        4) 'CIA_0.CIATABLE' will point to '.h5' files when using HDF5 format, and '.tab' files when using LEGACY format.
+        2) 'Spectroscopy_0.RUNNAME' is not used in HDF5 format (and is barely used in LEGACY format).
+        3) 'CIA_0.CIATABLE' will point to '.h5' files when using HDF5 format, and '.tab' files when using LEGACY format.
            Support code has been written to convert from '.tab' to '.h5' ciatable files.
     
     """
@@ -232,16 +230,6 @@ def test_input_file_legacy_to_hdf5_conversion_does_not_alter_parameters():
                         n_attr = getattr(new_format, k)
 
                         # Special cases
-                        if f'{old_format.__class__.__name__}.{k}' == 'Atmosphere_0.DUST_UNITS_FLAG':
-                            # HDF5 always uses number density (m^-3), indicated by 'None'
-                            # Legacy always uses mass density (g cm^-3) indicated by a numpy array of -1 values.
-                            assert type(o_attr) is np.ndarray and np.all(o_attr == -1) and n_attr is None, f"For input files at '{current_dir}' attribute {old_format.__class__.__name__}.{k}, special case for {old_format.__class__.__name__}.{k} should be respected"
-                            continue
-                        if f'{old_format.__class__.__name__}.{k}' == 'Layer_0.DUST_UNITS_FLAG':
-                            # HDF5 always uses number density (m^-3), indicated by 'None'
-                            # Legacy always uses mass density (g cm^-3) indicated by a numpy array of -1 values.
-                            assert type(o_attr) is np.ndarray and np.all(o_attr == -1) and n_attr is None, f"For input files at '{current_dir}' attribute {old_format.__class__.__name__}.{k}, special case for {old_format.__class__.__name__}.{k} should be respected"
-                            continue
                         if f'{old_format.__class__.__name__}.{k}' == 'Spectroscopy_0.RUNNAME':
                             # HDF5 files do not use this parameter
                             continue
