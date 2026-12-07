@@ -64,6 +64,7 @@ from archnemesis.Data.constants import (
     atm_to_pascal,
     um_to_cm,
     cm_to_um,
+    cm3_to_um3,
     cm_to_m,
     cm2_to_m2,
     cm3_to_um3,

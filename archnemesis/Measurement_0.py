@@ -1675,7 +1675,6 @@ class Measurement_0(DumpStrMixin):
             out_view[:self.NCONV[igeom], igeom,...] = b_view[i:i+self.NCONV[igeom],...]
             i += self.NCONV[igeom]
         return out
-
     #################################################################################################################
 
     def calc_MeasurementVector(self):
