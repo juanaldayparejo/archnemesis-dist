@@ -468,7 +468,6 @@ def read_input_files(runname):
     if Layer.LAYTYP not in (LayerTypeEnum.EQUAL_PRESSURE, LayerTypeEnum.EQUAL_LOG_PRESSURE, LayerTypeEnum.EQUAL_HEIGHT, LayerTypeEnum.EQUAL_PATH_LENGTH, LayerTypeEnum.BASE_PRESSURE, LayerTypeEnum.BASE_HEIGHT):
         raise ValueError('error in read_input_files :: Need to read the press.lay file but not implemented yet')
     
-    Layer.DUST_UNITS_FLAG = Atm.DUST_UNITS_FLAG
 
     #Reading .inp file and starting Measurement,Scatter and Spectroscopy classes
     #############################################################################

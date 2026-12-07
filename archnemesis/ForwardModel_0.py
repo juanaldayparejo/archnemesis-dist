@@ -434,8 +434,6 @@ class ForwardModel_0(DumpStrMixin):
         if self.SpectroscopyX.NGAS>0:
             self.SpectroscopyX.read_tables(wavemin=wavecalc_min,wavemax=wavecalc_max)
 
-        self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
-
         if IGEOM is not None and IAV is not None:
             #Updating the required parameters based on the current geometry
             if self.MeasurementX.EMISS_ANG[IGEOM,IAV]>=0.0:
@@ -576,7 +574,7 @@ class ForwardModel_0(DumpStrMixin):
                 _ = self.subprofretg() # xmap
                 
                 #Calling gsetpat to split the new reference atmosphere and calculate the path
-                self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
+                
                 self.calc_path()
                 
                 #Calling CIRSrad to perform the radiative transfer calculations
@@ -755,7 +753,7 @@ class ForwardModel_0(DumpStrMixin):
                 self.optical_gradients = []
                 xmap = self.subprofretg()
                 
-                self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
+                
 
                 #Calling gsetpat to split the new reference atmosphere and calculate the path
                 self.calc_pathg()
@@ -924,7 +922,7 @@ class ForwardModel_0(DumpStrMixin):
                 _ = self.subprofretg() # xmap
 
                 #Calculating the atmospheric paths
-                self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
+                
                 self.calc_path_SO()
 
                 BASEH_TANHE = np.zeros(self.PathX.NPATH)
@@ -998,7 +996,7 @@ class ForwardModel_0(DumpStrMixin):
             _ = self.subprofretg() # xmap
 
             #Calculating the atmospheric paths
-            self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
+            
             self.calc_path_SO()
             BASEH_TANHE = np.zeros(self.PathX.NPATH)
             for i in range(self.PathX.NPATH):
@@ -1369,7 +1367,7 @@ class ForwardModel_0(DumpStrMixin):
         self.subprofretg() # xmap
 
         #Calculating the atmospheric paths
-        self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
+        
         self.calc_path_L()
         BASEH_TANHE = np.zeros(self.PathX.NPATH)
         for i in range(self.PathX.NPATH):
@@ -1962,7 +1960,7 @@ class ForwardModel_0(DumpStrMixin):
         xmap = self.subprofretg() # xmap
 
         #Calculating the atmospheric paths
-        self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
+        
         self.calc_path_PT()
         BASEH_TANHE = np.zeros(self.PathX.NPATH)
         for i in range(self.PathX.NPATH):
@@ -2081,7 +2079,7 @@ class ForwardModel_0(DumpStrMixin):
         xmap = self.subprofretg()
         
         #Calling gsetpat to split the new reference atmosphere and calculate the path
-        self.LayerX.DUST_UNITS_FLAG = self.AtmosphereX.DUST_UNITS_FLAG
+        
         
         
         #Calling CIRSrad to perform the radiative transfer calculations

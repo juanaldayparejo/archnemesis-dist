@@ -195,9 +195,6 @@ class Layer_0(DumpStrMixin):
         self.TAUGAS = None  #(NWAVE,NG,NLAY) Gas optical depth
         self.TAUTOT = None  #(NWAVE,NG,NLAY) Total optical depth
 
-        #Units of the dust
-        self.DUST_UNITS_FLAG = None   #If None, dust units are expected to be particles m-3. If -1 they are expected to be particles per gram of atmosphere
-
         # private attributes
         self._laytyp = None
         self._layint = None
@@ -422,7 +419,7 @@ class Layer_0(DumpStrMixin):
             DUST[i,j] is abundance of the dust population j at vertical point i
             the column j corresponds to the dust population.
         @param MOLWT: 1D array (NP)
-            Molecular weight at each altitude level in kg mol-1 (only required if DUST_UNITS are in particles per gram of atm)
+            Molecular weight at each altitude level in kg mol-1
         """
         
         #Splitting the atmosphere into layers - Calculating the BASEH and BASEP of each layer
@@ -460,7 +457,7 @@ class Layer_0(DumpStrMixin):
             DUST[i,j] is abundance of the dust population j at vertical point i
             the column j corresponds to the dust population.
         @param MOLWT: 1D array (NP)
-            Molecular weight at each altitude level in kg mol-1 (only required if DUST_UNITS are in particles per gram of atm)
+            Molecular weight at each altitude level in kg mol-1
         @param DHDT, DHDM: 2D arrays (NP,NP)
             Rate of change of the heights H with the temperature and the molecular weight at each level, if the heights
             follow hydrostatic equilibrium (Atmosphere.calc_hydrostatH_derivatives). If given, the layer derivative
@@ -490,8 +487,7 @@ class Layer_0(DumpStrMixin):
         if DHDT is not None:
             DTH, DAH, DCH, DDELH, DLNPH = layer_height_derivatives(self.RADIUS, H, P, T, VMR, DUST, self.BASEH, self.BASEP,
                                                      self.LAYTYP, LAYANG=self.LAYANG, LAYINT=self.LAYINT,
-                                                     LAYHT=self.LAYHT, NINT=self.NINT,
-                                                     DUST_UNITS=self.DUST_UNITS_FLAG, XMOLWT=MOLWT)
+                                                     LAYHT=self.LAYHT, NINT=self.NINT, XMOLWT=MOLWT)
             self.DTE = self.DTE + DTH @ DHDT
             self.DAM_T = self.DAM_T + np.transpose(np.tensordot(DAH, DHDT, axes=(1,0)), (0,2,1))
             self.DCO_T = self.DCO_T + np.transpose(np.tensordot(DCH, DHDT, axes=(1,0)), (0,2,1))
@@ -558,14 +554,13 @@ class Layer_0(DumpStrMixin):
             Para-H2 fraction at each altitude level
         @param MOLWT: 1D array
             Molecular weight at each altitude level 
-            (only required if DUST_UNITS is in partcles per gram of atm)
         """
 
         HEIGHT,PRESS,TEMP,TOTAM,AMOUNT,PP,CONT,FRAC,DELH,BASET,LAYSF\
             = layer_average(RADIUS=self.RADIUS, H=self.H, P=self.P, T=self.T,
                 ID=ID, VMR=VMR, DUST=DUST, PARAH2=PARAH2, BASEH=self.BASEH, BASEP=self.BASEP,
                 LAYANG=self.LAYANG, LAYINT=self.LAYINT, LAYHT=self.LAYHT,
-                NINT=self.NINT, DUST_UNITS = self.DUST_UNITS_FLAG, XMOLWT=MOLWT)
+                NINT=self.NINT, XMOLWT=MOLWT)
         self.HEIGHT = HEIGHT
         self.PRESS = PRESS
         self.TEMP = TEMP
@@ -600,14 +595,13 @@ class Layer_0(DumpStrMixin):
             the column j corresponds to the dust population.
         @param MOLWT: 1D array
             Molecular weight at each altitude level 
-            (only required if DUST_UNITS is in partcles per gram of atm)
         """
         # get averaged layer properties
         HEIGHT,PRESS,TEMP,TOTAM,AMOUNT,PP,CONT,FRAC,DELH,BASET,LAYSF,DTE,DAM,DCO,DPH,DAM_T,DCO_T,DCO_M,DLNP_T\
             = layer_averageg(RADIUS=self.RADIUS, H=self.H, P=self.P, T=self.T,
                 ID=ID, VMR=VMR, DUST=DUST, PARAH2=PARAH2, BASEH=self.BASEH, BASEP=self.BASEP,
                 LAYANG=self.LAYANG, LAYINT=self.LAYINT, LAYHT=self.LAYHT,
-                NINT=self.NINT, DUST_UNITS = self.DUST_UNITS_FLAG, XMOLWT=MOLWT)
+                NINT=self.NINT, XMOLWT=MOLWT)
         self.HEIGHT = HEIGHT
         self.PRESS = PRESS
         self.TEMP = TEMP
@@ -812,7 +806,7 @@ def interpg(X_data, Y_data, X):
 #########################################################################################
 
 def layer_average(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
-                  LAYANG=0.0, LAYINT=LayerIntegrationSchemeEnum.MID_PATH, LAYHT=0.0, NINT=101, DUST_UNITS=None, XMOLWT=None):
+                  LAYANG=0.0, LAYINT=LayerIntegrationSchemeEnum.MID_PATH, LAYHT=0.0, NINT=101, XMOLWT=None):
     """
     Calculates average layer properties.
     Takes an atmosphere profile and a layering shceme specified by
@@ -854,7 +848,7 @@ def layer_average(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
     @param NINT: int
         Number of integration points to be used if LAYINT=LayerIntegrationSchemeEnum.ABSORBER_WEIGHTED_AVERAGE.
     @param XMOLWT: 1D array
-        Molecular weight vertical profile in kg mol-1 (only required if DUST_UNITS is activated)
+        Molecular weight vertical profile in kg mol-1
 
     Returns
     -------
@@ -921,13 +915,9 @@ def layer_average(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
     else:
         NDUST = 0
 
-    #Checking consistency of DUST_UNITS and XMOLWT
-    if DUST_UNITS is not None:
-        for j in range(NDUST):
-            if DUST_UNITS[j]==-1:
-                if XMOLWT is None:
-                    raise ValueError('error in layer_average :: if DUST_UNITS=-1 (particles per gram of atm), the XMOLWT must be defined')
-        XMOLWT *= 1000. #Converting to molecular weight in g mol-1
+    if XMOLWT is None:
+        raise ValueError('error in layer_average :: XMOLWT must be defined')
+    XMOLWT *= 1000. #Converting to molecular weight in g mol-1
     else:
         XMOLWT = np.zeros(NPRO)
     
@@ -988,23 +978,11 @@ def layer_average(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
             if DUST.ndim > 1:
                 for J in range(NDUST):
                     DD = interp(H, DUST[:,J],HEIGHT)  
-                    if DUST_UNITS is not None:
-                        if DUST_UNITS[J] == -1:  #dust units are particles per gram of atm
-                            CONT[:,J] =  DD * TOTAM * MOLWT / AVOGAD
-                        else:
-                            CONT[:,J] = DD * DELS  
-                    else:  
-                        CONT[:,J] = DD * DELS
+                    CONT[:,J] =  DD * TOTAM * MOLWT / AVOGAD
             else:
                 DD = interp(H, DUST,HEIGHT)  
-                if DUST_UNITS is not None:
-                    if DUST_UNITS[0] == -1: #dust units are particles per gram of atm
-                        CONT =  DD * TOTAM * MOLWT / AVOGAD
-                    else:
-                        CONT = DD * DELS
-                else:
-                    CONT = DD * DELS
-
+                CONT =  DD * TOTAM * MOLWT / AVOGAD
+                
     elif LAYINT == LayerIntegrationSchemeEnum.ABSORBER_WEIGHTED_AVERAGE:
         # Curtis-Godson equivalent path for a gas with constant mixing ratio
         for I in range(NLAY):
@@ -1051,23 +1029,11 @@ def layer_average(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
                     dd = np.zeros((NINT,NDUST))
                     for J in range(NDUST):
                         dd[:,J] = interp(H, DUST[:,J], h)
-                        if DUST_UNITS is not None:
-                            if DUST_UNITS[J] == -1: #dust units are particles per gram of atm
-                                CONT[I,J] = simpson(dd[:,J]*duds*molwt/AVOGAD,x=S)
-                            else:
-                                CONT[I,J] = simpson(dd[:,J],x=S)
-                        else:
-                            CONT[I,J] = simpson(dd[:,J],x=S)     
+                        CONT[I,J] = simpson(dd[:,J]*duds*molwt/AVOGAD,x=S)
                 else:
                     dd = interp(H, DUST, h) 
-                    if DUST_UNITS is not None:
-                        if DUST_UNITS[0] == -1: #dust units are particles per gram of atm
-                            CONT[I] = simpson(dd*duds*molwt/AVOGAD,x=S)
-                        else:
-                            CONT[I] = simpson(dd,x=S)
-                    else:
-                        CONT[I] = simpson(dd,x=S)
-            
+                    CONT[I] = simpson(dd*duds*molwt/AVOGAD,x=S)
+                    
     # Scale back to vertical layers
     TOTAM = TOTAM / LAYSF
     if VMR.ndim > 1:
@@ -1081,15 +1047,14 @@ def layer_average(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
         else:
             CONT = CONT/LAYSF
         
-    if DUST_UNITS is not None:
-        XMOLWT /= 1000. #Converting back to molecular weight in kg mol-1
+    XMOLWT /= 1000. #Converting back to molecular weight in kg mol-1
         
     return HEIGHT,PRESS,TEMP,TOTAM,AMOUNT,PP,CONT,FRAC,DELH,BASET,LAYSF
 
 #########################################################################################
 
 def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
-                  LAYANG=0.0, LAYINT=LayerIntegrationSchemeEnum.MID_PATH, LAYHT=0.0, NINT=101, DUST_UNITS=None, XMOLWT=None):
+                  LAYANG=0.0, LAYINT=LayerIntegrationSchemeEnum.MID_PATH, LAYHT=0.0, NINT=101, XMOLWT=None):
     """
     Calculates average layer properties.
     Takes an atmosphere profile and a layering shceme specified by
@@ -1131,7 +1096,7 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
     @param NINT: int
         Number of integration points to be used if LAYINT=LayerIntegrationSchemeEnum.ABSORBER_WEIGHTED_AVERAGE.
     @param XMOLWT: 1D array
-        Molecular weight vertical profile in kg mol-1 (only required if DUST_UNITS is activated)
+        Molecular weight vertical profile in kg mol-1
 
     Returns
     -------
@@ -1219,13 +1184,9 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
     else:
         NDUST = 0
 
-    #Checking consistency of DUST_UNITS and XMOLWT
-    if DUST_UNITS is not None:
-        for j in range(NDUST):
-            if DUST_UNITS[j]==-1:
-                if XMOLWT is None:
-                    raise ValueError('error in layer_average :: if DUST_UNITS=-1 (particles per gram of atm), the XMOLWT must be defined')
-        XMOLWT *= 1000. #Converting to molecular weight in g mol-1
+    if XMOLWT is None:
+        raise ValueError('error in layer_average :: XMOLWT must be defined')
+    XMOLWT *= 1000. #Converting to molecular weight in g mol-1
     else:
         XMOLWT = np.zeros(NPRO)
 
@@ -1329,37 +1290,17 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
                 CONT = DD * DELS            
 
             #Use the dust density information
-            dust_units_flag = False
             if DUST.ndim > 1:
                 for J in range(NDUST):
                     DD = interp(H, DUST[:,J],HEIGHT)  
-                    if DUST_UNITS is not None:
-                        if DUST_UNITS[J] == -1:  #dust units are particles per gram of atm
-                            dust_units_flag = True
-                            CONT[:,J] =  DD * TOTAM * MOLWT / AVOGAD
-                        else:
-                            CONT[:,J] = DD * DELS  
-                    else:  
-                        CONT[:,J] = DD * DELS
+                    CONT[:,J] =  DD * TOTAM * MOLWT / AVOGAD
             else:
                 DD = interp(H, DUST,HEIGHT)  
-                if DUST_UNITS is not None:
-                    if DUST_UNITS[0] == -1: #dust units are particles per gram of atm
-                        dust_units_flag = True
-                        CONT =  DD * TOTAM * MOLWT / AVOGAD
-                    else:
-                        CONT = DD * DELS
-                else:
-                    CONT = DD * DELS
-
-            if dust_units_flag is False:
-                for ilay in range(NLAY):
-                    DCO[ilay,JJ[ilay]] = DCO[ilay,JJ[ilay]] + (1.0-F[ilay])
-                    DCO[ilay,JJ[ilay]+1] = DCO[ilay,JJ[ilay]+1] + (F[ilay])
-            else:
-                for ilay in range(NLAY):
-                    DCO[ilay,JJ[ilay]] = DCO[ilay,JJ[ilay]] + (1.0-F[ilay]) * TOTAM[ilay] * MOLWT[ilay] /AVOGAD
-                    DCO[ilay,JJ[ilay]+1] = DCO[ilay,JJ[ilay]+1] + (F[ilay]) * TOTAM[ilay] * MOLWT[ilay] /AVOGAD
+                CONT =  DD * TOTAM * MOLWT / AVOGAD
+            
+            for ilay in range(NLAY):
+                DCO[ilay,JJ[ilay]] = DCO[ilay,JJ[ilay]] + (1.0-F[ilay]) * TOTAM[ilay] * MOLWT[ilay] /AVOGAD
+                DCO[ilay,JJ[ilay]+1] = DCO[ilay,JJ[ilay]+1] + (F[ilay]) * TOTAM[ilay] * MOLWT[ilay] /AVOGAD
 
         #Amounts proportional to TOTAM = PRESS/(k_B*TEMP)*DELS
         if VMR.ndim > 1:
@@ -1367,12 +1308,13 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
                 DAM_T[:,:,J] = -(AMOUNT[:,J]/TEMP)[:,None] * DTE
         else:
             DAM_T[:,:,0] = -(AMOUNT/TEMP)[:,None] * DTE
-        if DUST is not None and DUST_UNITS is not None:
+        
+        
+        if DUST is not None:
             for J in range(NDUST):
-                if DUST_UNITS[J] == -1:
-                    DCO_T[:,:,J] = -((CONT[:,J] if DUST.ndim > 1 else CONT)/TEMP)[:,None] * DTE
-                    #CONT proportional to MOLWT (g mol-1), interpolated as the temperature (DTE)
-                    DCO_M[:,:,J] = ((CONT[:,J] if DUST.ndim > 1 else CONT)/MOLWT*1000.)[:,None] * DTE
+                DCO_T[:,:,J] = -((CONT[:,J] if DUST.ndim > 1 else CONT)/TEMP)[:,None] * DTE
+                #CONT proportional to MOLWT (g mol-1), interpolated as the temperature (DTE)
+                DCO_M[:,:,J] = ((CONT[:,J] if DUST.ndim > 1 else CONT)/MOLWT*1000.)[:,None] * DTE
                 
     elif LAYINT == LayerIntegrationSchemeEnum.ABSORBER_WEIGHTED_AVERAGE:
         
@@ -1442,51 +1384,29 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
 
             #Computing the aerosol column densities and gradients
             if DUST is not None:
-                dust_units_flag = False
                 if DUST.ndim > 1:
                     dd = np.zeros((NINT,NDUST))
                     for J in range(NDUST):
                         dd[:,J],JJ,F = interpg(H, DUST[:,J], h)   #dust density (m-3) of dust population J at the NINT points
-                        if DUST_UNITS is not None:
-                            if DUST_UNITS[J] == -1: #dust units are in particles per gram of atm
-                                dust_units_flag = True
-                                CONT[I,J] = simpson(dd[:,J]*duds*molwt/AVOGAD,x=S)  #column density of dust population J in the layer (m-2)
-                            else:
-                                CONT[I,J] = simpson(dd[:,J],x=S)          #column density of dust population J in the layer (m-2)
-                        else:
-                            CONT[I,J] = simpson(dd[:,J],x=S)          #column density of dust population J in the layer (m-2)
+                        CONT[I,J] = simpson(dd[:,J]*duds*molwt/AVOGAD,x=S)  #column density of dust population J in the layer (m-2)
                 else:
                     dd,JJ,F = interpg(H, DUST, h) 
-                    if DUST_UNITS is not None:
-                        if DUST_UNITS[0] == -1: #dust units are in particles per gram of atm
-                            dust_units_flag = True
-                            CONT[I] = simpson(dd*duds*molwt/AVOGAD,x=S)
-                        else:
-                            CONT[I] = simpson(dd,x=S)
-                    else:
-                        CONT[I] = simpson(dd,x=S)
-                    
-                if dust_units_flag is False:
-                    for iint in range(NINT):
-                        DCO[I,JJ[iint]] = DCO[I,JJ[iint]] + (1.-F[iint])*w[iint]
-                        DCO[I,JJ[iint]+1] = DCO[I,JJ[iint]+1] + (F[iint])*w[iint]
-                else:
-                    for iint in range(NINT):
-                        DCO[I,JJ[iint]] = DCO[I,JJ[iint]] + (1.-F[iint])*w[iint]*duds[iint]*molwt[iint]/AVOGAD
-                        DCO[I,JJ[iint]+1] = DCO[I,JJ[iint]+1] + (F[iint])*w[iint]*duds[iint]*molwt[iint]/AVOGAD
+                    CONT[I] = simpson(dd*duds*molwt/AVOGAD,x=S)
+    
+                for iint in range(NINT):
+                    DCO[I,JJ[iint]] = DCO[I,JJ[iint]] + (1.-F[iint])*w[iint]*duds[iint]*molwt[iint]/AVOGAD
+                    DCO[I,JJ[iint]+1] = DCO[I,JJ[iint]+1] + (F[iint])*w[iint]*duds[iint]*molwt[iint]/AVOGAD
 
                 #Rate of change of the dust amounts (in particles per gram of atm) with the temperature profile
-                if DUST_UNITS is not None:
-                    dd2 = dd.reshape(NINT, -1)
-                    for J in range(NDUST):
-                        if DUST_UNITS[J] == -1:
-                            for iint in range(NINT):
-                                gt = w[iint]*dudsdt[iint]*dd2[iint,J]*molwt[iint]/AVOGAD
-                                DCO_T[I,JJT[iint],J] = DCO_T[I,JJT[iint],J] + (1.-FT[iint])*gt
-                                DCO_T[I,JJT[iint]+1,J] = DCO_T[I,JJT[iint]+1,J] + (FT[iint])*gt
-                                gm = w[iint]*duds[iint]*dd2[iint,J]*1000./AVOGAD     #molwt in g mol-1
-                                DCO_M[I,JJT[iint],J] = DCO_M[I,JJT[iint],J] + (1.-FT[iint])*gm
-                                DCO_M[I,JJT[iint]+1,J] = DCO_M[I,JJT[iint]+1,J] + (FT[iint])*gm
+                dd2 = dd.reshape(NINT, -1)
+                for J in range(NDUST):
+                    for iint in range(NINT):
+                        gt = w[iint]*dudsdt[iint]*dd2[iint,J]*molwt[iint]/AVOGAD
+                        DCO_T[I,JJT[iint],J] = DCO_T[I,JJT[iint],J] + (1.-FT[iint])*gt
+                        DCO_T[I,JJT[iint]+1,J] = DCO_T[I,JJT[iint]+1,J] + (FT[iint])*gt
+                        gm = w[iint]*duds[iint]*dd2[iint,J]*1000./AVOGAD     #molwt in g mol-1
+                        DCO_M[I,JJT[iint],J] = DCO_M[I,JJT[iint],J] + (1.-FT[iint])*gm
+                        DCO_M[I,JJT[iint]+1,J] = DCO_M[I,JJT[iint]+1,J] + (FT[iint])*gm
 
         #Finishing the integration for the matrices
         for IPRO in range(NPRO):
@@ -1519,8 +1439,7 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
         DCO_T[:,IPRO,:] = (DCO_T[:,IPRO,:].T / LAYSF).T
         DCO_M[:,IPRO,:] = (DCO_M[:,IPRO,:].T / LAYSF).T
 
-    if DUST_UNITS is not None:
-        XMOLWT /= 1000. #Converting back to molecular weight in kg mol-1
+    XMOLWT /= 1000. #Converting back to molecular weight in kg mol-1
 
     return HEIGHT,PRESS,TEMP,TOTAM,AMOUNT,PP,CONT,FRAC,DELH,BASET,LAYSF,DTE,DAM,DCO,DPH,DAM_T,DCO_T,DCO_M,DLNP_T
 
@@ -1778,7 +1697,7 @@ def base_height_derivatives(H, P, BASEH, BASEP, LAYTYP, LAYHT):
 
 def layer_height_derivatives(RADIUS, H, P, T, VMR, DUST, BASEH, BASEP, LAYTYP,
                              LAYANG=0.0, LAYINT=LayerIntegrationSchemeEnum.MID_PATH, LAYHT=0.0, NINT=101,
-                             DUST_UNITS=None, XMOLWT=None):
+                             XMOLWT=None):
     """
     Rate of change of the layer temperatures and of the gas and dust amounts in each layer (as calculated by
     layer_averageg) with the heights of the input profile, at fixed pressures, temperatures, vmrs, dust abundances
@@ -1814,9 +1733,6 @@ def layer_height_derivatives(RADIUS, H, P, T, VMR, DUST, BASEH, BASEP, LAYTYP,
         NDUST = DUST.shape[1]
     else:
         NDUST = 0
-    per_gram = np.zeros(NDUST, dtype=bool)
-    if DUST_UNITS is not None:
-        per_gram[:] = np.asarray(DUST_UNITS[:NDUST]) == -1
     MW = np.zeros(NPRO) if XMOLWT is None else np.asarray(XMOLWT) * 1000.   #g mol-1
 
     #Layer geometry and its derivatives
@@ -1882,13 +1798,11 @@ def layer_height_derivatives(RADIUS, H, P, T, VMR, DUST, BASEH, BASEP, LAYTYP,
             DAH[:, :, g] = DAH[:, :, g]/LAYSF[:, None] - (q*TOTAM/LAYSF)[:, None]*DLNSF
         for d in range(NDUST):
             dd, ddd = val(DUST[:, d])
-            if per_gram[d]:
-                mw, dmw = val(MW)
-                cont = dd*TOTAM*mw/AVOGAD
-                dcont = ((ddd*TOTAM*mw + dd*TOTAM*dmw)[:, None]*e + (dd*mw)[:, None]*DTOT)/AVOGAD
-            else:
-                cont = dd*DELS
-                dcont = (ddd*DELS)[:, None]*e + dd[:, None]*DDELS
+            
+            mw, dmw = val(MW)
+            cont = dd*TOTAM*mw/AVOGAD
+            dcont = ((ddd*TOTAM*mw + dd*TOTAM*dmw)[:, None]*e + (dd*mw)[:, None]*DTOT)/AVOGAD
+            
             DCH[:, :, d] = dcont/LAYSF[:, None] - (cont/LAYSF)[:, None]*DLNSF
 
     elif LAYINT == LayerIntegrationSchemeEnum.ABSORBER_WEIGHTED_AVERAGE:
@@ -1925,14 +1839,12 @@ def layer_height_derivatives(RADIUS, H, P, T, VMR, DUST, BASEH, BASEP, LAYTYP,
                 DAH[I, :, g] = dam/LAYSF[I] - am/LAYSF[I]*DLNSF[I]
             for d in range(NDUST):
                 dd, ddd = val(DUST[:, d])
-                if per_gram[d]:
-                    mw, dmw = val(MW)
-                    cont = c*np.sum(w*dd*duds*mw)/AVOGAD
-                    dcont = (dc*np.sum(w*dd*duds*mw) + c*((w*(ddd*duds*mw + dd*duds*dmw)) @ e
-                                                           + (w*dd*mw) @ dduds))/AVOGAD
-                else:
-                    cont = c*np.sum(w*dd)
-                    dcont = dc*np.sum(w*dd) + c*(w*ddd) @ e
+                
+                mw, dmw = val(MW)
+                cont = c*np.sum(w*dd*duds*mw)/AVOGAD
+                dcont = (dc*np.sum(w*dd*duds*mw) + c*((w*(ddd*duds*mw + dd*duds*dmw)) @ e
+                                                        + (w*dd*mw) @ dduds))/AVOGAD
+                
                 DCH[I, :, d] = dcont/LAYSF[I] - cont/LAYSF[I]*DLNSF[I]
 
     else:

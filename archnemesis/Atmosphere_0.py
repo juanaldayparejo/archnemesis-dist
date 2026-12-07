@@ -195,8 +195,7 @@ class Atmosphere_0(DumpStrMixin):
         self.HYDROSTAT_PASSES = None #List of (H, GRAV) at the start of each pass of the last call to adjust_hydrostatH
                                      #(used by calc_hydrostatH_derivatives; only valid until H, T or MOLWT change)
         self.VMR = None # np.zeros((NP,NVMR)) or np.zeros((NP,NVMR,NLOCATIONS)) 
-        self.DUST = None # np.zeros((NP,NDUST)) or np.zeros((NP,NDUST,NLOCATIONS)) #particles per m3
-        self.DUST_UNITS_FLAG = None # np.zeros(NDUST), -1 for legacy units (g cm^-3), None for standard (number m^-3)
+        self.DUST = None # np.zeros((NP,NDUST)) or np.zeros((NP,NDUST,NLOCATIONS)) # particles per gram of atmosphere (specific density)
         self.DUST_RENORMALISATION = {} # flags for normalising clouds to specific opacity
         self.DUST_RENORMALISATION_IX = {} # state vector index of the opacity each renormalised cloud is scaled to (for the gradients)
         self.PARAH2 = None # np.zeros(NP) 
@@ -489,7 +488,8 @@ class Atmosphere_0(DumpStrMixin):
             dset.attrs['units'] = ""
 
             if self.NDUST>0:
-                dset = h5py_helper.store_data(grp, 'DUST', self.DUST)
+                # convert it from specific density (N kg^{-1}) to be stored as number density (N m^{-3})
+                dset = h5py_helper.store_data(grp, 'DUST', self.DUST * self.calc_rho())
                 dset.attrs['title'] = "Aerosol abundance"
                 dset.attrs['units'] = "particles m-3"
                 
@@ -550,23 +550,27 @@ class Atmosphere_0(DumpStrMixin):
                 self.T = np.array(f.get(name+'/T'))
                 self.VMR = np.array(f.get(name+'/VMR'))
 
-                if self.NDUST>0:
-                    self.DUST = np.array(f.get(name+'/DUST'))
-                    self.DUST_UNITS_FLAG = None  #if reading from the HDF5 files units are assumed to be in number density (m^{-3})
-                    
+                
                 parah2 = name+'/PARAH2'
                 if parah2 in f:
                     self.PARAH2 = np.array(f.get(name+'/PARAH2'))
 
                 if self.AMFORM==AtmosphericProfileFormatEnum.MOLECULAR_WEIGHT_DEFINED:
                     self.MOLWT = np.array(f.get(name+'/MOLWT'))
-                if self.AMFORM in (
+                elif self.AMFORM in (
                         AtmosphericProfileFormatEnum.CALC_MOLECULAR_WEIGHT_SCALE_VMR_TO_ONE, 
                         AtmosphericProfileFormatEnum.CALC_MOLECULAR_WEIGHT_DO_NOT_SCALE_VMR
                     ):
                     self.calc_molwt()
+                else:
+                    raise RuntimeError(f'Cannot read "{runname}.h5" file. AMFORM must be one of {[x for x in AtmosphericProfileFormatEnum]}')
 
                 self.calc_grav()   
+                
+                # stored as number density (N m^{-3}), so convert it to specific density (N kg^{-1}) for internal use
+                if self.NDUST>0:
+                    self.DUST = np.array(f.get(name+'/DUST')) / self.calc_rho 
+                    
 
                 self.assess()  
 
@@ -862,7 +866,7 @@ class Atmosphere_0(DumpStrMixin):
         
         
         k_B = const.k_B
-        numdens = self.P / k_B / self.T
+        numdens = self.P / (k_B * self.T)
 
         return numdens
 
@@ -1599,11 +1603,6 @@ class Atmosphere_0(DumpStrMixin):
     def read_aerosol(self):
         """
         Read the aerosol profiles from an aerosol.ref file
-        
-        Note: The units of the aerosol.ref file in NEMESIS are in particles per gram of atmosphere, while the units of the aerosols
-              in the Atmosphere class are in particles per m3 (when reading from the HDF5 file). To keep backward compatibility with 
-              NEMESIS, a DUST_UNITS_FLAG is activated when reading the aerosols from the aerosol.ref file, and it is assumed the units
-              of the aerosol density are in particles per gram of atmosphere.
         """
 
         if self.NLOCATIONS!=1:
@@ -1654,7 +1653,6 @@ class Atmosphere_0(DumpStrMixin):
         if self.H is None:
             self.edit_H(height*1.0e3)   #m
 
-        self.DUST_UNITS_FLAG = -1*np.ones(self.NDUST)  #if reading from the NEMESIS files units are assumed to be particles per gram of atm
         self.edit_DUST(aerodens)    #particles per gram of atm
 
     ##################################################################################
@@ -1662,22 +1660,10 @@ class Atmosphere_0(DumpStrMixin):
     def write_aerosol(self):
         """
         Write current aerosol profile to a aerosol.ref file in Nemesis format.
-        
-        Note: The units of the aerosol.ref file in NEMESIS are in particles per gram of atmosphere, but the default units
-              of archNEMESIS are particles per m3. To allow backward compatibility with NEMESIS, this class incorporates a
-              DUST_UNITS_FLAG that indicates that the dust density is in particles per gram of atmosphere.
-
-              If using this write_aerosol() function, the user must make sure the units are particles per gram of atmosphere.
-
         """
 
         if self.NLOCATIONS!=1:
             raise ValueError('error :: write_aerosol only works if NLOCATIONS=1')
-            
-        #Check if the density can be calculated
-        if self.DUST_UNITS_FLAG is None:
-            _lgr.warning('DUST_UNITS_FLAG is not activated when writing aerosol.ref')
-            _lgr.warning('Note that the dust units must be in particles per gram of atmosphere')
             
         f = open('aerosol.ref','w')
         f.write('#aerosol.ref\n')
