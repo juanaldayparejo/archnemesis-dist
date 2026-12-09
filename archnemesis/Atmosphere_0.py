@@ -484,7 +484,7 @@ class Atmosphere_0(DumpStrMixin):
 
             if self.NDUST>0:
                 # convert it from specific density (N kg^{-1}) to be stored as number density (N m^{-3})
-                dset = h5py_helper.store_data(grp, 'DUST', self.DUST * self.calc_rho())
+                dset = h5py_helper.store_data(grp, 'DUST', self.calc_dust_number_density_si(self.DUST))
                 dset.attrs['title'] = "Aerosol abundance"
                 dset.attrs['units'] = "particles m-3"
                 
@@ -569,7 +569,7 @@ class Atmosphere_0(DumpStrMixin):
                 
                 # stored as number density (N m^{-3}), so convert it to specific density (N kg^{-1}) for internal use
                 if self.NDUST>0:
-                    self.DUST = np.array(f.get(name+'/DUST')) / self.calc_rho 
+                    self.DUST = self.calc_dust_specific_density_si(np.array(f.get(name+'/DUST')))
                     
 
                 self.assess()  
@@ -868,7 +868,7 @@ class Atmosphere_0(DumpStrMixin):
 
         return rho
     
-    def calc_dust_specific_gravity_si(
+    def calc_dust_specific_density_si(
             dust_number_density : np.ndarray, # [NP] (N_dust_particles / m^{3}) of atmosphere
             self
     ) -> np.ndarray: # [NP] (N_dust_particles / kg) of atmosphere
