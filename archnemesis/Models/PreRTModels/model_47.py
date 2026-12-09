@@ -223,6 +223,7 @@ class Model47(PreRTModelBase):
 
         # Update the atmosphere class with the new profile
         atm.DUST[:, atm_profile_idx] = X1[:]
+        atm.set_dust_units(atm_profile_idx, per_gram=True)
         _lgr.debug(f'{X1=}')
 
         if MakePlot:

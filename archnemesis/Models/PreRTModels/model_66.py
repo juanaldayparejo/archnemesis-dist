@@ -200,6 +200,7 @@ class Model66(PreRTModelBase):
         for jspec, q, xc in ((jspec1, q1, XCDEEP1), (jspec2, q2, XCDEEP2)):
             if 0 < jspec <= atm.NDUST:
                 dust[:, jspec-1] = q
+                atm.set_dust_units(jspec-1, per_gram=True)
                 atm.DUST_RENORMALISATION[jspec-1] = xc
         atm.edit_DUST(dust)
 

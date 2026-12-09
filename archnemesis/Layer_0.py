@@ -925,7 +925,8 @@ def layer_average(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
             if DUST_UNITS[j]==-1:
                 if XMOLWT is None:
                     raise ValueError('error in layer_average :: if DUST_UNITS=-1 (particles per gram of atm), the XMOLWT must be defined')
-        XMOLWT *= 1000. #Converting to molecular weight in g mol-1
+    if DUST_UNITS is not None and XMOLWT is not None:
+        XMOLWT = XMOLWT * 1000. #Converting to molecular weight in g mol-1
     else:
         XMOLWT = np.zeros(NPRO)
     
@@ -1079,9 +1080,6 @@ def layer_average(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
         else:
             CONT = CONT/LAYSF
         
-    if DUST_UNITS is not None:
-        XMOLWT /= 1000. #Converting back to molecular weight in kg mol-1
-        
     return HEIGHT,PRESS,TEMP,TOTAM,AMOUNT,PP,CONT,FRAC,DELH,BASET,LAYSF
 
 #########################################################################################
@@ -1223,7 +1221,8 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
             if DUST_UNITS[j]==-1:
                 if XMOLWT is None:
                     raise ValueError('error in layer_average :: if DUST_UNITS=-1 (particles per gram of atm), the XMOLWT must be defined')
-        XMOLWT *= 1000. #Converting to molecular weight in g mol-1
+    if DUST_UNITS is not None and XMOLWT is not None:
+        XMOLWT = XMOLWT * 1000. #Converting to molecular weight in g mol-1
     else:
         XMOLWT = np.zeros(NPRO)
 
@@ -1516,9 +1515,6 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
         DAM_T[:,IPRO,:] = (DAM_T[:,IPRO,:].T / LAYSF).T
         DCO_T[:,IPRO,:] = (DCO_T[:,IPRO,:].T / LAYSF).T
         DCO_M[:,IPRO,:] = (DCO_M[:,IPRO,:].T / LAYSF).T
-
-    if DUST_UNITS is not None:
-        XMOLWT /= 1000. #Converting back to molecular weight in kg mol-1
 
     return HEIGHT,PRESS,TEMP,TOTAM,AMOUNT,PP,CONT,FRAC,DELH,BASET,LAYSF,DTE,DAM,DCO,DPH,DAM_T,DCO_T,DCO_M,DLNP_T
 

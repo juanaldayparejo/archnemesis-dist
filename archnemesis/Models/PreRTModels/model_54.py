@@ -125,6 +125,7 @@ class Model54(PreRTModelBase):
             tmp = tmp[:, None]
         tmp[:, atm_profile_idx] = q
         atm.edit_DUST(tmp)
+        atm.set_dust_units(atm_profile_idx, per_gram=True)
         atm.DUST_RENORMALISATION[atm_profile_idx] = XDEEP
 
         _lgr.info(f'Model 54 :: aerosol {atm_profile_idx+1}: PKNEE={PKNEE:.4g} atm (level {k}), '

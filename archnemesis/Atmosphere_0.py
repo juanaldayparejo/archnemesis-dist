@@ -194,7 +194,7 @@ class Atmosphere_0:
                                      #(used by calc_hydrostatH_derivatives; only valid until H, T or MOLWT change)
         self.VMR = None # np.zeros((NP,NVMR)) or np.zeros((NP,NVMR,NLOCATIONS)) 
         self.DUST = None # np.zeros((NP,NDUST)) or np.zeros((NP,NDUST,NLOCATIONS)) #particles per m3
-        self.DUST_UNITS_FLAG = None # np.zeros(NDUST), -1 for legacy units (g cm^-3), None for standard (number m^-3)
+        self.DUST_UNITS_FLAG = None # np.zeros(NDUST): -1 for particles per gram of atmosphere, 0 for particles m^-3. None means all in particles m^-3
         self.DUST_RENORMALISATION = {} # flags for normalising clouds to specific opacity
         self.DUST_RENORMALISATION_IX = {} # state vector index of the opacity each renormalised cloud is scaled to (for the gradients)
         self.PARAH2 = None # np.zeros(NP) 
@@ -490,7 +490,11 @@ class Atmosphere_0:
             if self.NDUST>0:
                 dset = h5py_helper.store_data(grp, 'DUST', self.DUST)
                 dset.attrs['title'] = "Aerosol abundance"
-                dset.attrs['units'] = "particles m-3"
+                dset.attrs['units'] = "particles m-3, or particles per gram of atmosphere where DUST_UNITS_FLAG is -1"
+
+                if self.DUST_UNITS_FLAG is not None:
+                    dset = h5py_helper.store_data(grp, 'DUST_UNITS_FLAG', np.asarray(self.DUST_UNITS_FLAG, dtype=float))
+                    dset.attrs['title'] = "Units of each aerosol profile: -1 for particles per gram of atmosphere, 0 for particles m-3"
                 
             if self.PARAH2 is not None:
                 dset = h5py_helper.store_data(grp, 'PARAH2', self.PARAH2)
@@ -553,7 +557,10 @@ class Atmosphere_0:
 
                 if self.NDUST>0:
                     self.DUST = np.array(f.get(name+'/DUST'))
-                    self.DUST_UNITS_FLAG = None  #if reading from the HDF5 files units are assumed to be in number density (m^{-3})
+                    if name+'/DUST_UNITS_FLAG' in f:
+                        self.DUST_UNITS_FLAG = np.array(f.get(name+'/DUST_UNITS_FLAG'))
+                    else:
+                        self.DUST_UNITS_FLAG = None  #units are assumed to be in number density (m^{-3})
                     
                 parah2 = name+'/PARAH2'
                 if parah2 in f:
@@ -698,7 +705,8 @@ class Atmosphere_0:
         """
         Edit the aerosol abundance profile.
         @param DUST_array: 2D or 3D array
-            Dust abundance in particles m-3. Array size must be (NP,NDUST) or (NP,NDUST,NLOCATIONS)
+            Dust abundance in the units given by DUST_UNITS_FLAG (particles m-3 by default).
+            Array size must be (NP,NDUST) or (NP,NDUST,NLOCATIONS)
         """
         array = np.array(array)
 
@@ -708,6 +716,22 @@ class Atmosphere_0:
             assert array.shape == (self.NP,self.NDUST,self.NLOCATIONS), 'DUST should have (NP,NDUST,NLOCATIONS) elements'
         
         self.DUST = array
+
+    ##################################################################################
+
+    def set_dust_units(self, idust, per_gram):
+        """
+        Set the units of one aerosol profile.
+        @param idust: int
+            Index of the aerosol population
+        @param per_gram: bool
+            True if DUST[:,idust] is in particles per gram of atmosphere, False if it is in particles m-3
+        """
+        if self.DUST_UNITS_FLAG is None:
+            self.DUST_UNITS_FLAG = np.zeros(self.NDUST)
+        else:
+            self.DUST_UNITS_FLAG = np.array(self.DUST_UNITS_FLAG, dtype=float)
+        self.DUST_UNITS_FLAG[idust] = -1 if per_gram else 0
 
     ##################################################################################
 
@@ -1680,8 +1704,8 @@ class Atmosphere_0:
             raise ValueError('error :: write_aerosol only works if NLOCATIONS=1')
             
         #Check if the density can be calculated
-        if self.DUST_UNITS_FLAG is None:
-            _lgr.warning('DUST_UNITS_FLAG is not activated when writing aerosol.ref')
+        if self.DUST_UNITS_FLAG is None or np.any(np.asarray(self.DUST_UNITS_FLAG) != -1):
+            _lgr.warning('DUST_UNITS_FLAG is not -1 for every aerosol when writing aerosol.ref')
             _lgr.warning('Note that the dust units must be in particles per gram of atmosphere')
             
         f = open('aerosol.ref','w')
