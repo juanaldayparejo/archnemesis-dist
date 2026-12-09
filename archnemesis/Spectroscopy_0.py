@@ -1320,6 +1320,15 @@ class Spectroscopy_0(DumpStrMixin):
         
         return
 
+    def write_lls(self, runname, overwrite : bool = False):
+        if self.ILBL != SpectralCalculationModeEnum.LINE_BY_LINE_TABLES:
+            return
+        fpath = Path(f'{runname}.lls')
+        if overwrite or not fpath.exists():
+            with open(fpath, 'w') as f:
+                for loc in self.LOCATION:
+                    f.write(f'{loc}\n')
+
     ######################################################################################################
     def read_kls(self, runname):
         """
@@ -1340,6 +1349,16 @@ class Spectroscopy_0(DumpStrMixin):
 
         for fpath in strkta:
             self.add_k_table(fpath)
+
+    def write_kls(self, runname, overwrite : bool = False):
+        if self.ILBL != SpectralCalculationModeEnum.K_TABLES:
+            return
+            
+        fpath = Path(f'{runname}.kls')
+        if overwrite or not fpath.exists():
+            with open(fpath, 'w') as f:
+                for loc in self.LOCATION:
+                    f.write(f'{loc}\n')
 
     ######################################################################################################
     def read_header(self):

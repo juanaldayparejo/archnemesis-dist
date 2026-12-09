@@ -1,4 +1,5 @@
 
+import sys
 import os, os.path
 from pathlib import Path
 from typing import Self, Any, TYPE_CHECKING, NamedTuple
@@ -8,7 +9,7 @@ import inspect
 import copy
 import shutil
 import datetime as dt
-
+import subprocess
 
 import numpy as np
 import matplotlib as mpl
@@ -31,6 +32,7 @@ from .plotter import (
 	LayerPlotter,
 	MeasurementPlotter,
 	OptimalEstimationPlotter,
+	NestedSamplingPlotter,
 )
 
 from archnemesis._DumpStrMixin import DumpStrMixin
@@ -120,18 +122,96 @@ class RetrievalData:
 
 
 @dc.dataclass(slots=True)
+class NemesisForwardModelOptimisationFlags:
+	"""
+		Sets the nemesis forward model optimisation flags. As only one optimisation type can be
+		enabled at once. Setting one flag to `True` automatically disables any other flags.
+	"""
+	_nemesisSO : bool = False    #forward model optimised for solar occultation observations
+	_nemesisL : bool = False     #forward model optimised for multiple limb geometries
+	_nemesisdisc : bool = False  #forward model optimised for disc-averaged observations
+	_nemesisPT : bool = False    #forward model optimised for primary transit observations
+	_nemesisC : bool = False     #forward model optimised for multiple geometries in multiple scattering mode
+	
+	def astuple(self) -> tuple[bool,...]:
+		return (self._nemesisSO, self._nemesisL, self._nemesisdisc, self._nemesisPT, self._nemesisC)
+	
+	def asdict(self) -> dict[str, bool]:
+		return dict(nemesisSO=self._nemesisSO, nemesisL=self._nemesisL, nemesisdisc=self._nemesisdisc, nemesisPT=self._nemesisPT, nemesisC=self._nemesisC)
+	
+	@property
+	def nemesisSO(self) -> bool:
+		return self._nemesisSO
+	
+	@nemesisSO.setter
+	def nemesisSO(self, value : bool):
+		self._nemesisSO = value
+		if value:
+			self._nemesisL = False
+			self._nemesisdisc = False
+			self._nemesisPT = False
+			self._nemesisC = False
+	
+	@property
+	def nemesisL(self) -> bool:
+		return self._nemesisL
+	
+	@nemesisL.setter
+	def nemesisL(self, value : bool):
+		self._nemesisL = value
+		if value:
+			self._nemesisSO = False
+			self._nemesisdisc = False
+			self._nemesisPT = False
+			self._nemesisC = False
+	
+	@property
+	def nemesisdisc(self) -> bool:
+		return self._nemesisdisc
+	
+	@nemesisdisc.setter
+	def nemesisdisc(self, value : bool):
+		self._nemesisdisc = value
+		if value:
+			self._nemesisSO = False
+			self._nemesisL = False
+			self._nemesisPT = False
+			self._nemesisC = False
+	
+	@property
+	def nemesisPT(self) -> bool:
+		return self._nemesisPT
+	
+	@nemesisPT.setter
+	def nemesisPT(self, value : bool):
+		self._nemesisPT = value
+		if value:
+			self._nemesisSO = False
+			self._nemesisL = False
+			self._nemesisdisc = False
+			self._nemesisC = False
+	
+	@property
+	def nemesisC(self) -> bool:
+		return self._nemesisC
+	
+	@nemesisC.setter
+	def nemesisC(self, value : bool):
+		self._nemesisC = value
+		if value:
+			self._nemesisSO = False
+			self._nemesisL = False
+			self._nemesisdisc = False
+			self._nemesisPT = False
+
+
+@dc.dataclass(slots=True)
 class Retrieval(DumpStrMixin):
 	"""
 	Holds all the data required to specify an ArchNemesis model, plus methods to operate on that data.
 	"""
 	_runname : str = ""         # runname of ArchNemesis model
 	
-	nemesisSO : bool = False    #forward model optimised for solar occultation observations
-	nemesisL : bool = False     #forward model optimised for multiple limb geometries
-	nemesisdisc : bool = False  #forward model optimised for disc-averaged observations
-	nemesisPT : bool = False    #forward model optimised for primary transit observations
-	nemesisC : bool = False     #forward model optimised for multiple geometries in multiple scattering mode
-
 	# internal attributes are keyword-only attributes and are prefixed with an underscore ('_')
 	
 	_ : dc.KW_ONLY # all following attributes are keyword only attributes
@@ -143,11 +223,14 @@ class Retrieval(DumpStrMixin):
 	_metadata : dict[str,Any] = dc.field(default_factory=dict, repr=False, compare=False)
 	_acceptable_stored_vs_input_apriori_err : float = dc.field(default=1E-3, repr=False, compare=False) # acceptable error on stored vs input apriori state vector
 	_cached_forward_model_instance : None|ans.ForwardModel_0 = dc.field(default=None, repr=False, compare=False)
-	
-	
+	_forward_model_optimisation_flags = NemesisForwardModelOptimisationFlags()
+	_is_within_context : bool = False	
+
+	def __post_init__(self):
+		self.runname = self._runname # Synchronise runname between this object and `self._data`
 
 	def __repr__(self)->str:
-		return f'Retrieval(working_directory={self.working_directory}, runname={self.runname}, filetype={self._filetype}, nemeisSO={self.nemesisSO}, nemesisL={self.nemesisL}, nemesisdisc={self.nemesisdisc}, nemesisPT={self.nemesisPT}, nemesisC={self.nemesisC})'
+		return f'Retrieval(working_directory={self.working_directory}, runname={self.runname}, filetype={self._filetype}, forward_model_optimisation_flags={self._forward_model_optimisation_flags})'
 	
 	
 	## Static Helpers ##
@@ -218,6 +301,7 @@ class Retrieval(DumpStrMixin):
 			fpath : str,
 			path_redirects : tuple[redirect_file_access.Redirector] = tuple(),
 			lazy_load = True,
+			filetype : ArchNemesisFileTypeEnum = ArchNemesisFileTypeEnum.UNDEFINED,
 	) -> Self:
 		"""
 			Creates a retrieval instance from the specified file
@@ -227,28 +311,22 @@ class Retrieval(DumpStrMixin):
 		dirname = os.path.dirname(fpath)
 		runname, ext = os.path.splitext(os.path.basename(fpath))
 		
-		instance = None
-		if ext == '.h5':
+		if filetype == ArchNemesisFileTypeEnum.UNDEFINED:
+			if ext == '.h5':
+				filetype = ArchNemesisFileTypeEnum.HDF5
+			else:
+				filetype = ArchNemesisFileTypeEnum.LEGACY
+		
+		try:
 			instance = cls(
 				runname,
 				_data = None,
 				_working_directory = dirname,
-				_filetype = ArchNemesisFileTypeEnum.HDF5,
+				_filetype = filetype,
 				_path_redirects = path_redirects,
 			)
-			
-		else:
-			instance = cls(
-				runname,
-				_data = None,
-				#_working_directory = os.path.abspath(os.getcwd()),
-				_working_directory = os.path.abspath(dirname),
-				_filetype = ArchNemesisFileTypeEnum.LEGACY,
-				_path_redirects = path_redirects,
-			)
-		
-		if instance is None:
-			raise RuntimeError(f'Something went wrong when reading Retrieval from "{fpath}"')
+		except Exception as e:
+			raise RuntimeError(f'Something went wrong when reading Retrieval from "{fpath}" with {filetype=}') from e
 		
 		if not lazy_load:
 			instance.load(reload=False)
@@ -392,6 +470,9 @@ class Retrieval(DumpStrMixin):
 			pass
 			#_lgr.debug(f'ArchNemesis data for {self} already loaded')
 		return self
+	
+	def reload(self) -> Self:
+		return self.load(reload=True)
 	
 	def _load_data(self) -> None:
 		with contextlib.chdir(self.working_directory):
@@ -694,6 +775,50 @@ class Retrieval(DumpStrMixin):
 		if self._data is not None:
 			self._data.runname = self.runname
 	
+	## Nemesis forward model optimisation flags
+	
+	@property
+	def nemesisSO(self) -> bool:
+		return self._forward_model_optimisation_flags.nemesisSO
+	
+	@nemesisSO.setter
+	def nemesisSO(self, value: bool):
+		self._forward_model_optimisation_flags.nemesisSO = value
+	
+	@property
+	def nemesisL(self) -> bool:
+		return self._forward_model_optimisation_flags.nemesisL
+	
+	@nemesisL.setter
+	def nemesisL(self, value: bool):
+		self._forward_model_optimisation_flags.nemesisL = value
+	
+	@property
+	def nemesisdisc(self) -> bool:
+		return self._forward_model_optimisation_flags.nemesisdisc
+	
+	@nemesisdisc.setter
+	def nemesisdisc(self, value: bool):
+		self._forward_model_optimisation_flags.nemesisdisc = value
+	
+	@property
+	def nemesisPT(self) -> bool:
+		return self._forward_model_optimisation_flags.nemesisPT
+	
+	@nemesisPT.setter
+	def nemesisPT(self, value: bool):
+		self._forward_model_optimisation_flags.nemesisPT = value
+	
+	@property
+	def nemesisC(self) -> bool:
+		return self._forward_model_optimisation_flags.nemesisC
+	
+	@nemesisC.setter
+	def nemesisC(self, value: bool):
+		self._forward_model_optimisation_flags.nemesisC = value
+	
+	## Retrieval data
+	
 	@property
 	def Atmosphere(self) -> ans.Atmosphere_0:
 		return self.load(reload=False)._data.Atmosphere
@@ -784,8 +909,7 @@ class Retrieval(DumpStrMixin):
 	@Telluric.setter
 	def Telluric(self, value : ans.Telluric_0) -> None:
 		self.load(reload=False)._data.Telluric = value
-
-
+	
 	@property
 	def RetrievalEngine(self) -> ans.OptimalEstimation_0 | ans.NestedSampling_0:
 		return self.load(reload=False)._data.RetrievalEngine
@@ -795,6 +919,7 @@ class Retrieval(DumpStrMixin):
 		assert isinstance(value, (ans.OptimalEstimation_0, ans.NestedSampling_0)), "Must set Retrieval.RetrievalEngine to an instance of OptimalEstimation_0 or NestedSampling_0"
 		self.load(reload=False)._data.RetrievalEngine = value
 
+	## Other properties
 
 	@property
 	def measured_spectra(self) -> tuple[np.ndarray['SHAPE',float], np.ndarray['SHAPE',float], np.ndarray['SHAPE',float]]:
@@ -870,13 +995,9 @@ class Retrieval(DumpStrMixin):
 		if value == ArchNemesisFileTypeEnum.UNDEFINED or self._filetype == value:
 			return
 		
-		old_filetype = self._filetype
-		self._filetype = value
-		if not self.file.exists():
-			self._filetype = old_filetype
-			self.write(filetype=value)
-			self._filetype=value
-			
+		self.write(filetype=value)
+		self._filetype=value
+		
 		self.load(reload=True)
 	
 	###################################################################################################
@@ -954,6 +1075,20 @@ class Retrieval(DumpStrMixin):
 	
 	## Public Methods ##
 	@contextlib.contextmanager
+	def context(self):
+		if self._is_within_context:
+			yield
+			return
+		
+		with redirect_file_access.using(*self._path_redirects):
+			with self.working_directory_context():
+				self._is_within_context = True
+				yield
+		
+		self._is_within_context=False
+		return
+	
+	@contextlib.contextmanager
 	def working_directory_context(self):
 		with contextlib.chdir(self.working_directory):
 			yield
@@ -963,6 +1098,8 @@ class Retrieval(DumpStrMixin):
 		"""
 		Write the components of this retrieval to disk
 		"""
+		self.load(reload=False) # Ensure the retrieval is loaded
+		
 		if filetype is None:
 			filetype = ArchNemesisFileTypeEnum.UNDEFINED
 		if isinstance(filetype, str):
@@ -988,7 +1125,7 @@ class Retrieval(DumpStrMixin):
 		
 		
 		component_writers = {
-			'Files' : [ans.Files.write_inp],
+			'Files' : [ans.Files.write_inp, ans.Files.write_fcloud, ans.Files.write_err, ans.Files.write_set, ans.Files.write_fla],
 		}
 		for component in components:
 			component_obj = getattr(self, component)
@@ -1002,7 +1139,7 @@ class Retrieval(DumpStrMixin):
 					_lgr.debug(f'Found writer method "{component_obj.__class__.__name__}.{method_name}"')
 		
 		# Make sure we are in the correct directory to write the files
-		with self.working_directory_context():
+		with self.context():
 			_lgr.info(f'Writing Retrieval (filetype = {self._filetype}) to directory "{os.getcwd()}" with runname {self.runname}')
 		
 			if filetype is ArchNemesisFileTypeEnum.HDF5:
@@ -1046,7 +1183,56 @@ class Retrieval(DumpStrMixin):
 									self.RetrievalEngine.LIN,
 									-1, # IFORM, some sort of formatting number, -1 is default
 								)
-							case "write_xsc" | "write_sol" | "write_hap" | "write_sur": # these need the run name
+							case "write_fcloud":
+								_lgr.debug(f'Calling "{component_writer.__name__}"')
+								component_writer(
+									self.Atmosphere.NP,
+									self.Atmosphere.NDUST,
+									self.Atmosphere.H / 1000, # convert from meters to km
+									self.Atmosphere.FRAC if self.Atmosphere.FRAC is not None else np.zeros((self.Atmosphere.NP,)),
+									(self.Atmosphere.CLOUD_FLAGS if self.Atmosphere.CLOUD_FLAGS is not None else np.zeros((self.Atmosphere.NP,self.Atmosphere.NDUST), dtype=bool)).astype(int)
+								)
+							case "write_err":
+								_lgr.debug(f'Calling "{component_writer.__name__}"')
+								component_writer(
+									self.runname,
+									np.sum(self.Measurement.NCONV),
+									self.Measurement.VCONV.flatten(),
+									np.sqrt(np.diag(self.get_forward_modelling_error()))
+								)
+							case "write_set":
+								_lgr.debug(f'Calling "{component_writer.__name__}"')
+								_lgr.info(f'{self.Layer.LAYHT=}')
+								component_writer(
+									self.runname,
+									self.Scatter.NMU,
+									self.Scatter.NF,
+									self.Scatter.NPHI,
+									1 if self.Stellar.SOLEXIST else 0,
+									self.Stellar.DIST,
+									self.Surface.LOWBC,
+									self.Surface.GALB,
+									self.Surface.TSURF,
+									self.Layer.LAYHT / 1000, # convert from meters to km.
+									self.Layer.NLAY,
+									self.Layer.LAYTYP,
+									self.Layer.LAYINT,
+								)
+							case "write_fla":
+								_lgr.debug(f'Calling "{component_writer.__name__}"')
+								component_writer(
+									self.runname,
+									self.CIA.INORMAL,
+									self.Scatter.IRAY,
+									0, # ih2o :: Additional H2O continuum off (0) or on (1)
+									0, # ich4 :: Additional CH4 continuum off (0) or on (1)
+									0, # io3 :: Additional O3 continuum off (0) or on (1)
+									0, # inh3 :: Additional NH3 continuum off (0) or on (1)
+									0, # iptf :: Normal partition function calculation (0) or high-temperature partition function for CH4 for Hot Jupiters
+									self.Scatter.IMIE,
+									0, # iuv :: Additional flag for including UV cross sections off (0) or on (1)
+								)
+							case "write_xsc" | "write_sol" | "write_hap" | "write_sur" | "write_kls" | "write_lls": # these need the run name
 								_lgr.debug(f'Calling "{component_writer.__name__}"')
 								component_writer(self.runname)
 							case "write_cov" :
@@ -1064,6 +1250,12 @@ class Retrieval(DumpStrMixin):
 				return
 			else:
 				raise NotImplementedError(f'Writing to the file type "{filetype}" is not implemented yet.')
+
+	def get_forward_modelling_error(self) -> np.ndarray:
+		assert isinstance(self.RetrievalEngine, ans.OptimalEstimation_0), "Can only get forward modelling error for OptimalEsimation retrievals"
+		fme = self.RetrievalEngine.KK @ self.Variables.SX @ self.RetrievalEngine.KK.T
+		_lgr.info(f'{fme.shape=}')
+		return fme
 
 	def get_all_gas_profile_models(self):
 		gas_profile_models = dict()
@@ -1254,6 +1446,7 @@ class Retrieval(DumpStrMixin):
 		
 		if apriori:
 			_lgr.info('Using APRIORI values for forward model')
+			old_variables = forward_model_instance.Variables
 			forward_model_instance.Variables = copy.deepcopy(forward_model_instance.Variables) # copy this or we wil alter self.Variables via reference
 			forward_model_instance.Variables.XN = self.Variables.XA
 			forward_model_instance.Variables.SX = self.Variables.SA
@@ -1265,21 +1458,16 @@ class Retrieval(DumpStrMixin):
 
 		#Selecting the forward model type
 		nemesis_method = forward_model_instance.select_nemesis_fm(
-			nemesisSO=self.nemesisSO, 
-			nemesisL=self.nemesisL, 
-			nemesisdisc=self.nemesisdisc, 
-			nemesisC=self.nemesisC, 
-			nemesisPT=self.nemesisPT,
 			analytical_gradient=False,
 			include_tau_gas=include_tau_gas,
 			include_tau_dust=include_tau_dust,
 			include_tau_cia=include_tau_cia,
+			**self._forward_model_optimisation_flags.asdict()
 		)
 
 		# Run the forward model
-		with self.working_directory_context():
-			with redirect_file_access.using(*self._path_redirects):
-				modelled_spectra = nemesis_method()
+		with self.context():
+			modelled_spectra = nemesis_method()
 		
 		# Only the self.Atmosphere component has profiles, so update that one
 		self.Atmosphere = forward_model_instance.AtmosphereX
@@ -1292,8 +1480,17 @@ class Retrieval(DumpStrMixin):
 			if forward_model_instance.Telluric is not None:
 				self.Telluric.Spectroscopy = Telluric_Spectroscopy
 		
-		self._set_optimal_estimation_setup_from_measurement()
-		self._set_optimal_estimation_setup_from_variables(forward_model_instance.Variables)
+		if isinstance(self.RetrievalEngine, ans.OptimalEstimation_0):
+			self._set_optimal_estimation_setup_from_measurement()
+			self._set_optimal_estimation_setup_from_variables(forward_model_instance.Variables)
+		elif isinstance(self.RetrievalEngine, ans.NestedSampling_0):
+			_lgr.info('Nested Sampling does not set values from other classes after forward model has been executed.')
+		else:
+			_lgr.warn(f'Unrecognised retrieval engine class "{self.RetrievalEngine.__class__.__name__}"')
+		
+		
+		if apriori:
+			forward_model_instance.Variables = old_variables # Put this back where it was before
 		
 		dt_end = dt.datetime.now()
 		_lgr.info(f'Forward model calculation completed, took {dt_end - dt_start}')
@@ -1331,6 +1528,7 @@ class Retrieval(DumpStrMixin):
 			SPECONV_noGAS : ndarray (NCONV,NGEOM)
 				Modelled spectrum without gasses
 		"""
+		
 		if self.has_modelled_spectra():
 			_lgr.warning(f"Retrieval(runname={self.runname}) already has a modelled spectra, running the forward model will overwrite the current value")
 	
@@ -1351,18 +1549,13 @@ class Retrieval(DumpStrMixin):
 
 		#Selecting the forward model type
 		nemesis_method = forward_model_instance.select_nemesis_fm(
-			nemesisSO=self.nemesisSO, 
-			nemesisL=self.nemesisL, 
-			nemesisdisc=self.nemesisdisc, 
-			nemesisC=self.nemesisC, 
-			nemesisPT=self.nemesisPT,
-			analytical_gradient=False
+			analytical_gradient=False,
+			**self._forward_model_optimisation_flags.asdict()
 		)
 
 		# Run the forward model with all gases
-		with self.working_directory_context():
-			with redirect_file_access.using(*self._path_redirects):
-				SPECONV = nemesis_method()
+		with self.context():
+			SPECONV = nemesis_method()
 
 		#Saving the reference spectroscopy including all gases
 		Spectroscopy_ref = copy.deepcopy(forward_model_instance.Spectroscopy)
@@ -1394,29 +1587,23 @@ class Retrieval(DumpStrMixin):
 			forward_model_instance.Spectroscopy.read_tables(vmin,vmax)
 
 			# Run the forward model
-			with self.working_directory_context():
-				with redirect_file_access.using(*self._path_redirects):
-					SPECONV_GAS[:,:,igas] = nemesis_method()
+			with self.context():
+				SPECONV_GAS[:,:,igas] = nemesis_method()
 		
 		_lgr.info(".................................................................")
 		_lgr.info("Running forward model with no gas contributions")
 
 		#Selecting the forward model type
 		nemesis_method = forward_model_instance.select_nemesis_fm(
-			nemesisSO=self.nemesisSO, 
-			nemesisL=self.nemesisL, 
-			nemesisdisc=self.nemesisdisc, 
-			nemesisC=self.nemesisC, 
-			nemesisPT=self.nemesisPT,
 			analytical_gradient=False,
 			include_tau_gas=False,
 			include_tau_cia=False,
+			**self._forward_model_optimisation_flags.asdict()
 		)
 
 		# Run the forward model with no gas contributions
-		with self.working_directory_context():
-			with redirect_file_access.using(*self._path_redirects):
-				SPECONV_noGAS = nemesis_method()
+		with self.context():
+			SPECONV_noGAS = nemesis_method()
 
 		# Only the self.Atmosphere component has profiles, so update that one
 		self.Atmosphere = forward_model_instance.AtmosphereX
@@ -1428,7 +1615,7 @@ class Retrieval(DumpStrMixin):
 		
 		self._set_optimal_estimation_setup_from_measurement()
 		self._set_optimal_estimation_setup_from_variables(forward_model_instance.Variables)
-		
+			
 		return SPECONV, SPECONV_GAS, SPECONV_noGAS
 
 	##################################################################################################
@@ -1452,7 +1639,6 @@ class Retrieval(DumpStrMixin):
 			TELLURIC_TRANSMISSION : ndarray (NCONV,NGEOM)
 				Modelled telluric transmission
 		"""
-
 		forward_model_instance = self._get_forward_model_instance()
 		
 		if apriori:
@@ -1462,13 +1648,12 @@ class Retrieval(DumpStrMixin):
 			forward_model_instance.Variables.SX = self.Variables.SA
 
 		# Run the forward model
-		with self.working_directory_context():
-			with redirect_file_access.using(*self._path_redirects):
-				modelled_spectra = forward_model_instance.calculate_telluric_transmission()
+		with self.context():
+			modelled_spectra = forward_model_instance.calculate_telluric_transmission()
 		
 		self._set_optimal_estimation_setup_from_measurement()
 		self._set_optimal_estimation_setup_from_variables(forward_model_instance.Variables)
-		
+			
 		return modelled_spectra
 
 	##################################################################################################
@@ -1507,15 +1692,10 @@ class Retrieval(DumpStrMixin):
 			forward_model_instance.Variables.SX = self.Variables.SA
 		
 		# Run the forward model
-		with self.working_directory_context():
-			with redirect_file_access.using(*self._path_redirects):
-				YN, KK = forward_model_instance.jacobian_nemesis(
-					nemesisSO=self.nemesisSO,
-					nemesisC=self.nemesisC,
-					nemesisL=self.nemesisL,
-					nemesisPT=self.nemesisPT,
-					nemesisdisc=self.nemesisdisc
-				)
+		with self.context():
+			YN, KK = forward_model_instance.jacobian_nemesis(
+				**self._forward_model_optimisation_flags.asdict()
+			)
 
 		# Only the self.Atmosphere component has profiles, so update that one
 		self.Atmosphere = forward_model_instance.AtmosphereX
@@ -1580,8 +1760,8 @@ class Retrieval(DumpStrMixin):
 		n_iter = self.RetrievalEngine.NITER if n_iter is None else n_iter
 		n_cores = self.guess_optimal_cores() if n_cores is None else n_cores
 		
-		if n_iter < 0: # If we run the forward model, return early
-			with self.working_directory_context():
+		if n_iter < 0: # If we run the forward model only, return early
+			with self.context():
 				_lgr.info(f'Running forward model in {self._working_directory} as {n_iter=} is less than 0')
 				self.run_forward_model()
 				
@@ -1592,7 +1772,7 @@ class Retrieval(DumpStrMixin):
 				return self
 			
 		#Running retrieval
-		with self.working_directory_context():
+		with self.context():
 			phi_history = None
 			chisq_history = None
 			
@@ -1604,13 +1784,10 @@ class Retrieval(DumpStrMixin):
 				forward_model_instance,
 				NITER = n_iter,
 				PHILIMIT = self.RetrievalEngine.PHILIMIT,
-				nemesisSO = self.nemesisSO,
-				nemesisC = self.nemesisC,
-				nemesisdisc = self.nemesisdisc,
-				nemesisPT = self.nemesisPT,
 				write_itr = write_itr,
 				return_forward_model = True,
 				return_phi_and_chisq_history=True,
+				**self._forward_model_optimisation_flags.asdict()
 			)
 			
 			if not os.path.exists('phi_chisq.txt') and (phi_history is not None and chisq_history is not None):
@@ -1631,20 +1808,27 @@ class Retrieval(DumpStrMixin):
 		# Update the retrieval with the result
 		self.RetrievalEngine = copy.deepcopy(OptimalEstimationResult)
 		
-		# Extract the best-fit spectra
-		self._update_modelled_spectra_from_retrival_engine()
+		# Update the posterior state vector
+		self.Variables = forward_model_instance.Variables
+		
+		# Do one final forward model computation with the retrieved result so
+		# we know we don't have a stale jacobian calculation in the data
+		self._get_forward_model_instance(n_cores=n_cores, new=True)
+		self.run_forward_model()
 		
 		# Only the self.Atmosphere component has profiles, so update that one
-		self.Atmosphere = forward_model_instance.AtmosphereX
+		#self.Atmosphere = forward_model_instance.AtmosphereX
 		
 		# Update the Retrieval with computed values
-		self.Layer = forward_model_instance.LayerX
-		self.Spectroscopy = forward_model_instance.SpectroscopyX
+		#self.Layer = forward_model_instance.LayerX
+		#self.Spectroscopy = forward_model_instance.SpectroscopyX
 		
+		# Extract the best-fit spectra
+		#self._update_modelled_spectra_from_retrival_engine()
 		
 		#Plot and write retrieval results if required
 		if do_plot:
-			self.plot()
+			self.plot(plot_name_suffix="_optimal_estimation")
 		if do_write:
 			self.write()
 		
@@ -1655,8 +1839,127 @@ class Retrieval(DumpStrMixin):
 	def run_nested_sampling(
 			self,
 			n_cores : None | int = None,
+			retrieval_result_dir : str = 'chains', # NOTE: NestedSampling_0 requires this value ends in a path separator, we add that when we pass it to the class so we don't need to ensure that is the case here.
+			restart : bool = False,
+			do_plot : bool = True,
+			start_mpi : bool = True,
+			in_mpi_thread : bool = False, # Switch this to `True` when inside `mpiexec`
 	) -> Self:
-		raise NotImplementedError('Nested sampling is not implemented with Retrieval yet.')
+		"""
+			Run a nested sampling retrieval.
+			
+			Right now this overwrites self.RetrievalEngine with an instance of `ans.NestedSampling_0`.
+			I would like to handle this a different way so we can run the same retrieval through different
+			retrieval engines and compare them easily.
+		"""
+		
+		
+		if restart and os.path.exists(retrieval_result_dir):
+			# As nested sampling takes a long time, make sure we backup any existing results 
+			# instead of deleting them. Therefore, loop over names where we can move the 
+			# already existing directory until we find a free one. Then move the existing directory
+			i = 1
+			prev_retrieval_result_dir_fmt = f'{retrieval_result_dir.rstrip(os.sep)}_prev_{{:04d}}'
+			prev_retrieval_result_dir = prev_retrieval_result_dir_fmt.format(i)
+			while os.path.exists(prev_retrieval_result_dir):
+				i+=1
+				prev_retrieval_result_dir = prev_retrieval_result_dir_fmt.format(i)
+			
+			# `prev_retrieval_result_dir` should be a free directory name now
+			try:
+				shutil.move(retrieval_result_dir, prev_retrieval_result_dir)
+			except Exception as e:
+				raise RuntimeError(f'When running a Nested Samping retrieval, could not move existing results at "{retrieval_result_dir}" to "{prev_retrieval_result_dir}"') from e
+			
+			
+		
+		if start_mpi:
+			# When using MPI, want to:
+			# 1) Run this exact retrieval using `mpiexec`
+			# 2) Wait for the MPI retrievals to complete
+			# 3) Run the nested sampling retrieval once more from this thread so the results get read into the `self.RetrievalEngine` NestedSampling_0 instance.
+			# 4) Store the retrieved values
+			# 5) Plot the result if desirable.
+			#
+			# NOTE: (3), (4), (5), need to happen when run without MPI. Therefore can arrange operations to do MPI specific things, then non-MPI stuff.
+			# NOTE: Have to ensure that `restart`, `do_plot` and `start_mpi` are all `False` for the individual MPI threads as we do not want
+			#       each MPI thread to start its own MPI threads (that would be a thread bomb).
+			
+			mpi_ns_start_dt = dt.datetime.now()
+			mpi_cmd = ' '.join([
+				"mpiexec", 
+				"--use-hwthread-cpus",
+				"-np", f'{n_cores}', 
+				sys.executable, "-c", '"'+";".join([
+					"import archnemesis as ans", 
+					"from archnemesis.enum import ArchNemesisFileTypeEnum",
+					"from archnemesis.Retrieval import redirect_file_access",
+					" ".join([
+						"ans.Retrieval.from_file("
+							f"'{self.file}',",
+							f"path_redirects=tuple(redirect_file_access.Redirector.from_string('x') for x in {list(x.to_redirect_spec for x in self._path_redirects)}),",
+							f" filetype=ArchNemesisFileTypeEnum.{self.filetype.name},",
+						").run_nested_sampling(",
+								f"n_cores={n_cores}, ",
+								f"retrieval_result_dir='{retrieval_result_dir}',",
+								"restart=False,",
+								"do_plot=False,",
+								"start_mpi=False,",
+								"in_mpi_thread=True,",
+						")",
+					]),
+				])+'"'
+			])
+
+			_lgr.info(f"{mpi_cmd=}")
+			
+			try:
+				process = subprocess.Popen(mpi_cmd, stderr=subprocess.STDOUT, stdout=subprocess.PIPE, text=True, bufsize=1, shell=True)
+				for line in iter(process.stdout.readline, ''):
+					print(line, end='')
+
+				process.stdout.close()
+				process.wait()
+			except Exception as e:
+				_lgr.error(f'MPI Command Failed: {mpi_cmd}')
+				raise RuntimeError('Something went wrong when starting Nested Samping retrival using MPI.') from e
+			
+			mpi_ns_end_dt = dt.datetime.now()
+			_lgr.info(f'MPI Nested Sampling retrievals finished at {mpi_ns_end_dt.isoformat(sep='T')} [{mpi_ns_end_dt-mpi_ns_start_dt} Elapsed]')
+		
+		
+		# If we are running via MPI or not, we now actually run the nested sampling code.
+		# if `mpi_start` is True, then the MPI processes have completed so we are just loading the computed results
+		# if we are in an MPI thread, then we need to run the nested sampling code and `pymultinest` handles the correct way to do that inside an MPI thread
+		# if we are running unparallelised, then we need to run the nested sampling code for that case too
+		
+		self.RetrievalEngine = ans.NestedSampling_0.create_from(
+			self.Variables,
+			self.Measurement,
+			self._get_forward_model_instance(n_cores = n_cores, new=restart),
+			NS_prefix = (retrieval_result_dir if retrieval_result_dir.endswith(os.sep) else (retrieval_result_dir+os.sep)),
+			**self._forward_model_optimisation_flags.asdict()
+		)
+		
+		with self.context():
+			self.RetrievalEngine.run()
+		
+		if not in_mpi_thread:
+			# Outside of an MPI thread, we want to store the "best" result we have retrieved.
+			self.RetrievalEngine.push_result_to_posterior_state_vector(self.Variables.XN, self.Variables.SX)
+			
+			# Run the forward model to get the modelled spectrum at the "best" result point
+			# `run_forward_model` updates all parts of `Retrieval` to be in sync with the
+			# result of the forward model.
+			self._get_forward_model_instance(n_cores=n_cores, new=True)
+			self.run_forward_model()
+		
+		
+		# Do not plot anything when inside an MPI thread.
+		if do_plot:
+			self.plot(plot_name_suffix = "_nested_sampling")
+		
+		return self
 	
 	def get_model_parameter_table(self):
 		return self.Variables.model_parameters_as_string()
@@ -1693,26 +1996,41 @@ class Retrieval(DumpStrMixin):
 			## ARGUMENTS ##
 		
 			plot_path_fmt : None | PathFormat = PathFormat('{retrieval_dir}/{plot_name}.png')
-				Format to use when getting path to plot, field names are:
+				Format to use when getting path to plot, set to `None` to not save plot.
+				Field names are:
 					'retrieval_dir' - the working directory of the retrieval
-					'plot_name' - the name of the plot
+					'plot_name'     - the name of the plot
 			
 			plot_name_suffix : str = ''
 				A suffix to append to the name of the plot, will be applied before path format.
 		"""
 		names, figs, axes = [], [], []
 		
+		# Select a plotter for the retrieval engine used
+		retrieval_engine_plotter_class = None
+		if self.RetrievalEngine is None:
+			_lgr.warn('RetrievalEngine is None, therefore will not create retrieval engine plot')
+		if isinstance(self.RetrievalEngine, ans.OptimalEstimation_0):
+			_lgr.info('RetrievalEngine is an instance of `ans.OptimalEstimation_0`, will create optimal estimation plot.')
+			retrieval_engine_plotter_class = OptimalEstimationPlotter
+		elif isinstance(self.RetrievalEngine, ans.NestedSampling_0):
+			_lgr.info('RetrievalEngine is an instance of `ans.NestedSampling_0`, will create nested sampling plot.')
+			retrieval_engine_plotter_class = NestedSamplingPlotter
+		else:
+			_lgr.error(f'Unknown retrieval engine class "{self.RetrievalEngine.__class__.__name__}", will not create retrieval engine plot.')
 		
 		plotter_classes = (
 			AtmospherePlotter,
 			MeasurementPlotter,
 			CIAPlotter,
-			OptimalEstimationPlotter,
+			retrieval_engine_plotter_class,
 			LayerPlotter,
 			LayerOpacityPlotter,
 		)
 		
 		for plotter_class in plotter_classes:
+			if plotter_class is None: # Skip any plotters which are not defined for this retrieval
+				continue
 			try:
 				plotter = plotter_class(self)
 				if plotter.can_plot():
@@ -1750,7 +2068,6 @@ class Retrieval(DumpStrMixin):
 
 
 if __name__=='__main__':
-	import sys
 	import argparse as ap
 	import archnemesis.cfg.logs
 	#import ltda.cfg.logs
@@ -1768,6 +2085,8 @@ if __name__=='__main__':
 		choices = (
 			'do_not_even_load',
 			'load_only',
+			'convert_to_legacy',
+			'convert_to_hdf5',
 			'plot',
 			'plot_apriori',
 			'run_forward_model',
@@ -1820,6 +2139,10 @@ if __name__=='__main__':
 			
 			if op == 'load_only':
 				pass
+			elif op == 'convert_to_legacy':
+				retrieval.filetype = ArchNemesisFileTypeEnum.LEGACY
+			elif op == 'convert_to_hdf5':
+				retrieval.filetype = ArchNemesisFileTypeEnum.HDF5
 			elif op == "plot":
 				retrieval.calculate_profiles() # must do this so we are plotting the "real" state of the retrieval
 				retrieval.calculate_layering()

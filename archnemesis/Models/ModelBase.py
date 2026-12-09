@@ -333,8 +333,14 @@ class ModelBase(abc.ABC):
             apriori_state_vector : np.ndarray[['nx'],float],
             #   The complete apriori state vector with 'nx' entries
             
+            apriori_covariance_matrix : np.ndarray[['nx','nx'],float],
+            #   The complete apriori covariance matrix with 'nx' entries
+            
             posterior_state_vector : np.ndarray[['nx'],float],
             #   The complete posterior state vector with 'nx' entries
+            
+            posterior_covariance_matrix : np.ndarray[['nx','nx'],float],
+            #   The complete posterior covariance matrix with 'nx' entries
             
             state_vector_log : np.ndarray[['nx'],int],
             #   Array of 'log' flags for each entry in either state vector (they share these flags)
@@ -346,6 +352,11 @@ class ModelBase(abc.ABC):
             #   if the flag is non-zero, the value stored in both state vectors is not retrieved, and
             #   therefore should be the same in each of the apriori/posterior state vectors.
             
+            state_vector_num_grad : np.ndarray[['nx'],int],
+            #   Array of the `num` flags for each entry in either state vector (they share these flags)
+            #   if the flag is non-zer, the value stored in the state vectors are used during numerical
+            #   gradient calculations
+            
         ) -> dict[str, ModelParameterEntry]:
         """
             Retrieve parameters from state vector as a dictionary of name : value pairs
@@ -354,9 +365,15 @@ class ModelBase(abc.ABC):
                 
                 apriori_state_vector : np.ndarray[['nx'],float]
                     The complete apriori state vector with 'nx' entries
+                    
+                apriori_covariance_matrix : np.ndarray[['nx','nx'],float],
+                    The complete apriori covariance matrix with 'nx' entries
                 
                 posterior_state_vector : np.ndarray[['nx'],float]
                     The complete posterior state vector with 'nx' entries
+                
+                posterior_covariance_matrix : np.ndarray[['nx','nx'],float],
+                    The complete posterior covariance matrix with 'nx' entries
                 
                 state_vector_log : np.ndarray[['nx'],int]
                     Array of 'log' flags for each entry in either state vector (they share these flags)
@@ -367,6 +384,11 @@ class ModelBase(abc.ABC):
                     Array of the 'fix' flags for each entry in either state vector (they share these flags)
                     if the flag is non-zero, the value stored in both state vectors is not retrieved, and
                     therefore should be the same in each of the apriori/posterior state vectors.
+                
+                state_vector_num_grad : np.ndarray[['nx'],int],
+                    Array of the `num` flags for each entry in either state vector (they share these flags)
+                    if the flag is non-zer, the value stored in the state vectors are used during numerical
+                    gradient calculations
             
             ## RETURNS ##
                 
@@ -381,27 +403,45 @@ class ModelBase(abc.ABC):
             
             assert p.slice.step is None or p.slice.step == 1, "A step larger than 1 is not supported when sub-slicing a state vector"
             
+            fix_flag = self.get_state_vector_slice(state_vector_fix)[p.slice] != 0
+            log_flag = self.get_state_vector_slice(state_vector_log)[p.slice] != 0
+            num_flag = self.get_state_vector_slice(state_vector_num_grad)[p.slice] != 0
+            
+            p_start, p_stop, p_step = p.slice.indices(self.n_state_vector_entries)
+            full_state_vector_slice = slice(self.state_vector_slice.start + p_start, self.state_vector_slice.start + p_stop)
+            sv_idxs = np.arange(posterior_state_vector.size)[full_state_vector_slice]
+            
             apriori_value = self.get_value_from_state_vector(
                 apriori_state_vector, 
                 state_vector_log, 
                 p.slice
             )
+            
+            apriori_error = np.sqrt(np.diag(apriori_covariance_matrix[full_state_vector_slice,full_state_vector_slice]))
+            apriori_error = np.where(log_flag, apriori_error*apriori_value, apriori_error)
+            
             posterior_value = self.get_value_from_state_vector(
                 posterior_state_vector, 
                 state_vector_log, 
                 p.slice
             )
             
-            fix_flag = self.get_state_vector_slice(state_vector_fix)[p.slice] != 0
+            posterior_error = np.sqrt(np.diag(posterior_covariance_matrix[full_state_vector_slice,full_state_vector_slice]))
+            posterior_error = np.where(log_flag, posterior_error*posterior_value, posterior_error)
             
-            p_start, p_stop, p_step = p.slice.indices(self.n_state_vector_entries)
+            
             parameters[p.name] = ModelParameterEntry(
                 self.id,
                 p.name,
-                slice(self.state_vector_slice.start + p_start, self.state_vector_slice.start + p_stop),
+                full_state_vector_slice,
+                sv_idxs,
                 fix_flag,
+                log_flag,
+                num_flag,
                 apriori_value,
-                posterior_value
+                apriori_error,
+                posterior_value,
+                posterior_error,
             )
         return parameters
     

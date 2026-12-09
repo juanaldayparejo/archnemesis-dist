@@ -79,6 +79,12 @@ class Redirector:
 	def to_tuple(self):
 		return (str(self.old_path), str(self.new_path))
 	
+	def to_redirect_spec(self):
+		"""
+		Creates a 'redirect_spec' string as "{old_path}->{new_path}"
+		"""
+		return '->'.join(self.to_tuple())
+	
 
 def add_redirect(redirector : Callable[[Path], Path|None]) -> int:
 	"""

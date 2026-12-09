@@ -37,6 +37,7 @@ plt.rcParams["axes.prop_cycle"] = plt.cycler(
 from archnemesis import Data
 import archnemesis.Data.constants as const
 from archnemesis.Data.planet_data import planet_info
+from archnemesis.Data.gas_data import gas_info
 from archnemesis.enum import PlanetEnum, AtmosphericProfileFormatEnum, AtmosphericProfileTypeEnum
 from archnemesis.helpers import h5py_helper
 
@@ -175,6 +176,7 @@ class Atmosphere_0(DumpStrMixin):
         self.Fortran = Fortran
         
         #Planetary parameters
+        self.PLANET_NAME=None
         self.PLANET_FLATTEN=0.0
         self.PLANET_J=[0.,0.,0.]
         self.PLANET_ROTATION=100000.0
@@ -182,7 +184,7 @@ class Atmosphere_0(DumpStrMixin):
         self.PLANET_RADIUS=None
 
         # Input the following profiles using the edit_ methods.
-        self.RADIUS = None    #float of (NLOCATIONS) #m
+        self.RADIUS = None    # [NLOCATIONS] (meters) Radius of planet at i^th location
         self.LATITUDE = None  #float or (NLOCATIONS)
         self.LONGITUDE = None #float or (NLOCATIONS)
         self.ID = None #np.zeros(NVMR)
@@ -199,9 +201,9 @@ class Atmosphere_0(DumpStrMixin):
         self.DUST_RENORMALISATION = {} # flags for normalising clouds to specific opacity
         self.DUST_RENORMALISATION_IX = {} # state vector index of the opacity each renormalised cloud is scaled to (for the gradients)
         self.PARAH2 = None # np.zeros(NP) 
-        
         self.SVP = {} # Flags for limiting gas profiles to saturated profiles (from .vpf file)
-        
+        self.FRAC        = None # [NP] (NOTE: currently unused) Fractional cloud coverage profile
+        self.CLOUD_FLAGS = None # [NP,NDUST] (NOTE: currently unused) Boolean flags that are 1 (True) if an aerosol contributes to fractional cloud at a level, 0 (False) if it does not.
         # private attributes
         self._iplanet = None
         self._amform = None
@@ -218,6 +220,7 @@ class Atmosphere_0(DumpStrMixin):
     @IPLANET.setter
     def IPLANET(self, value):
         self._iplanet = PlanetEnum(value)
+        self.load_planet_data()
     
     @property
     def AMFORM(self) -> AtmosphericProfileFormatEnum:
@@ -342,13 +345,9 @@ class Atmosphere_0(DumpStrMixin):
     def summary_info(self):
         """
         Subroutine to print summary of information about the class
-        """      
-        
-        from archnemesis.Data.gas_data import gas_info
-        from archnemesis.Data.planet_data import planet_info
+        """
 
-        data = planet_info[str(int(self.IPLANET))]
-        _lgr.info('Planet :: '+data['name'])
+        _lgr.info(f'Planet :: {self.PLANET_NAME}')
         _lgr.info(f'Number of profiles ::  {(self.NLOCATIONS)}')
         _lgr.info(f'Latitude of profiles ::  {(self.LATITUDE)}')
         _lgr.info(f'Number of altitude points ::  {(self.NP)}')
@@ -378,8 +377,6 @@ class Atmosphere_0(DumpStrMixin):
         """
         Write the Atmosphere properties into an HDF5 file
         """
-
-        from archnemesis.Data.planet_data import planet_info
 
         #Assessing that all the parameters have the correct type and dimension
         self.assess()
@@ -418,10 +415,8 @@ class Atmosphere_0(DumpStrMixin):
 
             dset = h5py_helper.store_data(grp, 'IPLANET', self.IPLANET)
             dset.attrs['title'] = "Planet ID"
-            if self.IPLANET>0:
-                dset.attrs['type'] = planet_info[str(int(self.IPLANET))]["name"]
-            else:
-                dset.attrs['type'] = 'Custom planet'
+            dset.attrs['type'] = self.PLANET_NAME
+            
             
             if self.IPLANET==-1: #Custom planet
                 dset = h5py_helper.store_data(grp, 'PLANET_MASS', self.PLANET_MASS)
@@ -517,46 +512,51 @@ class Atmosphere_0(DumpStrMixin):
                 raise ValueError('error :: Atmosphere is not defined in HDF5 file')
             else:
 
-                self.NP = np.int32(f.get(name+'/NP'))
-                self.NLOCATIONS = np.int32(f.get(name+'/NLOCATIONS'))
-                self.NVMR = np.int32(f.get(name+'/NVMR'))
-                self.NDUST = np.int32(f.get(name+'/NDUST'))
-                self.AMFORM : AtmosphericProfileFormatEnum = AtmosphericProfileFormatEnum(np.int32(f.get(name+'/AMFORM')))
-                self.IPLANET : PlanetEnum = PlanetEnum(np.int32(f.get(name+'/IPLANET')))
+                self.NP = h5py_helper.retrieve_data(f, name+'/NP')
+                self.NLOCATIONS = h5py_helper.retrieve_data(f, name+'/NLOCATIONS')
+                self.NVMR = h5py_helper.retrieve_data(f, name+'/NVMR')
+                self.NDUST = h5py_helper.retrieve_data(f, name+'/NDUST')
+                self.AMFORM : AtmosphericProfileFormatEnum = AtmosphericProfileFormatEnum(h5py_helper.retrieve_data(f, name+'/AMFORM'))
+                
+                # Assigning to `self.IPLANET` automatically looks up the planet information, therefore assign data for
+                # custom planet first before assigning to `self.IPLANET`
+                TEMP_IPLANET : PlanetEnum = PlanetEnum(h5py_helper.retrieve_data(f, name+'/IPLANET'))
 
                 #Custom planet
                 if self.IPLANET==-1:
-                    self.PLANET_MASS = np.float64(f.get(name+'/PLANET_MASS'))
-                    self.PLANET_RADIUS = np.float64(f.get(name+'/PLANET_RADIUS'))
+                    self.PLANET_NAME = f[name+'/IPLANET'].attrs.get('type','Custom Planet')
+                    self.PLANET_MASS = h5py_helper.retrieve_data(f, name+'/PLANET_MASS')
+                    self.PLANET_RADIUS = h5py_helper.retrieve_data(f, name+'/PLANET_RADIUS')
                     if(name + '/' + 'PLANET_J' in f)==True:
-                        self.PLANET_J = np.float64(f.get(name+'/PLANET_J'))
+                        self.PLANET_J = h5py_helper.retrieve_data(f, name+'/PLANET_J')
                     if(name + '/' + 'PLANET_FLATTEN' in f)==True:
-                        self.PLANET_FLATTEN = np.float64(f.get(name+'/PLANET_FLATTEN'))
+                        self.PLANET_FLATTEN = h5py_helper.retrieve_data(f, name+'/PLANET_FLATTEN')
                     if(name + '/' + 'PLANET_ROTATION' in f)==True:
-                        self.PLANET_ROTATION = np.float64(f.get(name+'/PLANET_ROTATION'))
-
+                        self.PLANET_ROTATION = h5py_helper.retrieve_data(f, name+'/PLANET_ROTATION')
+                self.IPLANET = TEMP_IPLANET
+                
                 if self.NLOCATIONS==1:
-                    self.LATITUDE = np.float64(f.get(name+'/LATITUDE'))
-                    self.LONGITUDE = np.float64(f.get(name+'/LONGITUDE'))
+                    self.LATITUDE = h5py_helper.retrieve_data(f, name+'/LATITUDE')
+                    self.LONGITUDE = h5py_helper.retrieve_data(f, name+'/LONGITUDE')
                 else:
-                    self.LATITUDE = np.array(f.get(name+'/LATITUDE'))
-                    self.LONGITUDE = np.array(f.get(name+'/LONGITUDE'))
+                    self.LATITUDE = h5py_helper.retrieve_data(f, name+'/LATITUDE')
+                    self.LONGITUDE = h5py_helper.retrieve_data(f, name+'/LONGITUDE')
 
-                self.ID = np.array(f.get(name+'/ID'))
-                self.ISO = np.array(f.get(name+'/ISO'))
+                self.ID = h5py_helper.retrieve_data(f, name+'/ID')
+                self.ISO = h5py_helper.retrieve_data(f, name+'/ISO')
 
-                self.H = np.array(f.get(name+'/H'))
-                self.P = np.array(f.get(name+'/P'))
-                self.T = np.array(f.get(name+'/T'))
-                self.VMR = np.array(f.get(name+'/VMR'))
-
+                self.H = h5py_helper.retrieve_data(f, name+'/H')
+                self.P = h5py_helper.retrieve_data(f, name+'/P')
+                self.T = h5py_helper.retrieve_data(f, name+'/T')
+                self.VMR = h5py_helper.retrieve_data(f, name+'/VMR')
+                
                 
                 parah2 = name+'/PARAH2'
                 if parah2 in f:
-                    self.PARAH2 = np.array(f.get(name+'/PARAH2'))
+                    self.PARAH2 = h5py_helper.retrieve_data(f, name+'/PARAH2')
 
                 if self.AMFORM==AtmosphericProfileFormatEnum.MOLECULAR_WEIGHT_DEFINED:
-                    self.MOLWT = np.array(f.get(name+'/MOLWT'))
+                    self.MOLWT = h5py_helper.retrieve_data(f, name+'/MOLWT')
                 elif self.AMFORM in (
                         AtmosphericProfileFormatEnum.CALC_MOLECULAR_WEIGHT_SCALE_VMR_TO_ONE, 
                         AtmosphericProfileFormatEnum.CALC_MOLECULAR_WEIGHT_DO_NOT_SCALE_VMR
@@ -564,7 +564,7 @@ class Atmosphere_0(DumpStrMixin):
                     self.calc_molwt()
                 else:
                     raise RuntimeError(f'Cannot read "{runname}.h5" file. AMFORM must be one of {[x for x in AtmosphericProfileFormatEnum]}')
-
+                
                 self.calc_grav()   
                 
                 # stored as number density (N m^{-3}), so convert it to specific density (N kg^{-1}) for internal use
@@ -806,13 +806,13 @@ class Atmosphere_0(DumpStrMixin):
 
     ##################################################################################
 
-    def calc_molwt(self):
+    def calc_molwt(
+            self
+    ) -> np.ndarray: # Mean molecular weight of atmosphere (kg/mol)
         """
         Subroutine to calculate the molecular weight of the atmosphere (kg/mol)
         """
         
-        from archnemesis.Data.gas_data import gas_info
-
         if self.NLOCATIONS==1:
 
             molwt = np.zeros(self.NP)
@@ -847,42 +847,143 @@ class Atmosphere_0(DumpStrMixin):
 
     ##################################################################################
 
-    def calc_rho(self):
+    def calc_rho(
+            self
+    ) -> np.ndarray: # Atmospheric density (kg/m^3)
         """
-        Subroutine to calculate the atmospheric density (kg/m3) at each level
+            Subroutine to calculate the atmospheric density (kg/m3) at each level
+            
+            m_mol - mass of 1 mole of atmospheric gas (kg/mol)
+            P     - Pressure (Pa)
+            V     - Volume (m^3)
+            n_mol - Number of moles of atmospheric gas (NUMBER)
+            R     - Universal gas constant (8.3145 J/(mol.K))
+            T     - Temperature (Kelvin)
+            
+            P*V = n_mol*R*T
+            
+            m_mol * P/(R*T) = (m_mol*n_mol)/V = mass density
         """
-        
-        R = const.R
-        rho = self.P * self.MOLWT / R / self.T
+        rho = self.P * self.MOLWT / (const.R * self.T)
 
         return rho
     
+    def calc_dust_specific_gravity_si(
+            dust_number_density : np.ndarray, # [NP] (N_dust_particles / m^{3}) of atmosphere
+            self
+    ) -> np.ndarray: # [NP] (N_dust_particles / kg) of atmosphere
+        """
+            Calculate the specific gravity (number of dust particles per kg) of the atmosphere.
+            
+            n_dust - Number of dust particles per cubic meter (m^{-3})
+            N_dust - Number of dust particles
+            s_dust - specific gravity of dust (number per kg of atmosphere)
+            m_mol  - mass of 1 mole of atmospheric gas (kg/mol)
+            P      - Pressure (Pa)
+            V      - Volume (m^3)
+            n_mol  - Number of moles of atmospheric gas (NUMBER)
+            R      - Universal gas constant (8.3145 J/(mol.K))
+            T      - Temperature (Kelvin)
+            n_avo  - Avogadros constant
+            
+            P*V = n_mol*R*T                           # Ideal gas law
+            
+            V = n_mol*R*T/P                           # Volume of gas in atmosphere
+            N_dust = n_dust * V                       # Number of dust particles in volume
+            
+            P*V/(R*T) = n_mol                         # Number of moles of gas in atmosphere
+            
+            m_atm = m_mol * n_mol                     # Mass of atmosphere
+                = m_mol * P * V / (R * T)
+            
+            s_dust = N_dust / m_atm                   # Number of particles per kg of atmosphere
+                = (n_dust * V) / (m_mol * P * V / (R * T))
+                = n_dust * V * R * T) / (m_mol * P * V)
+                = n_dust * R * T / (m_mol * P)
+        """
+        
+        return (dust_number_density.T * const.R * self.T / (self.MOLWT * self.P)).T
+    
+    def calc_dust_number_density_si(
+            self, 
+            dust_specific_gravity : np.ndarray # [NP] (N_dust_particles / kg) of atmosphere
+    ) -> np.ndarray: # [NP] (N_dust_particles / m^{3}) of atmosphere
+        """
+            Calculate the specific gravity (particles per kg) of the atmosphere.
+            
+            n_dust - Number of dust particles per cubic meter (m^{-3})
+            N_dust - Number of dust particles
+            s_dust - specific gravity of dust (number per kg of atmosphere)
+            m_mol  - mass of 1 mole of atmospheric gas (kg/mol)
+            P      - Pressure (Pa)
+            V      - Volume (m^3)
+            n_mol  - Number of moles of atmospheric gas (NUMBER)
+            R      - Universal gas constant (8.3145 J/(mol.K))
+            T      - Temperature (Kelvin)
+            n_avo  - Avogadros constant
+            
+            
+            # From above
+            s_dust = N_dust / m_atm                   # Number of particles per kg of atmosphere
+                = (n_dust * V) / (m_mol * P * V / (R * T))
+                = n_dust * V * R * T) / (m_mol * P * V)
+                = n_dust * R * T / (m_mol * P)
+            
+            n_dust = s_dust * m_mol * P / (R * T)
+        """
+        
+        return (dust_specific_gravity.T * self.MOLWT * self.P / (const.R * self.T)).T
+        
+    
     ##################################################################################
     
-    def calc_numdens(self):
+    def calc_numdens(self) -> np.ndarray: # [NP] (N_gas_molecules / m^{3}) in atmosphere
         """
-        Subroutine to calculate the atmospheric number density (m-3) at each level
+            Subroutine to calculate the atmospheric number density (m-3) at each level
+            
+            P V = N k_B T
+            
+            N / V = P / (k_B T)
         """
-        
-        
-        k_B = const.k_B
-        numdens = self.P / (k_B * self.T)
-
-        return numdens
+        return self.P / (const.k_B * self.T)
 
     ##################################################################################
 
-    def calc_radius(self):
+    def load_planet_data(self):
+        """
+            Load the planet data from archnemesis data sets, or check existing values if custom planet
+        """
+        
+        if self.IPLANET > 0: # we have a non-custom planet
+            data = planet_info.get(str(int(self.IPLANET)), None)
+            if data is None:
+                _lgr.error(f'Cannot calculate gravity for planet ID {self.IPLANET} as ID is not present in module `archnemesis.Data.planet_data`')
+                raise RuntimeError(f'Planet ID {self.IPLANET} not present in planet info data')
+            else:
+                self.PLANET_NAME = data["name"]
+                self.PLANET_MASS = data["mass"]
+                self.PLANET_ROTATION = data["rotation"]
+                self.PLANET_FLATTEN = data["flatten"]
+                self.PLANET_J = data["Jcoeff"]
+                self.PLANET_RADIUS = data["radius"]
+        
+        else: # We have a custom planet, ensure that all the required fields are filled out
+            self.PLANET_NAME = self.PLANET_NAME if self.PLANET_NAME is None else 'Custom Planet'
+            _lgr.info(f'Using a custom planet ID {self.IPLANET} name "{self.PLANET_NAME}"')
+            assert_not_none_attrs = ('PLANET_MASS', 'PLANET_ROTATION', 'PLANET_FLATTEN', 'PLANET_J', 'PLANET_RADIUS')
+            for assert_not_none_attr in assert_not_none_attrs:
+                assert assert_not_none_attr is not None, f"Custom Planet(ID={self.IPLANET}, name={self.PLANET_NAME}) must have set attribute '{assert_not_none_attr}' to a value on Atmosphere_0 instance"
+        
+        return
+        
+    def calc_radius(self) -> tuple[float,float,float,float]: # [radius_at_latitude (km), radius_at_equator/radius_at_latitude (RATIO), sin(planetocentric_latitude), cos(planetocentric_latitude)] 
         """
         Subroutine to calculate the radius of the planet at the required latitude
         """
-        
-        from archnemesis.Data.planet_data import planet_info
 
         #Getting the information about the planet
-        data = planet_info[str(int(self.IPLANET))]
-        xradius = data["radius"] * 1.0e5   #cm
-        xellip=1.0/(1.0-data["flatten"])
+        xradius = self.PLANET_RADIUS * 1.0e5   #cm
+        xellip=1.0/(1.0-self.PLANET_FLATTEN)
 
         #Calculating some values to account for the latitude dependence
         lat = 2 * np.pi * self.LATITUDE/360.      #Latitude in rad
@@ -890,9 +991,11 @@ class Atmosphere_0(DumpStrMixin):
         slatc = np.sin(latc)
         clatc = np.cos(latc)
         Rr = np.sqrt(clatc**2 + (xellip**2. * slatc**2.))  #ratio of radius at equator to radius at current latitude
-        radius = (xradius/Rr)*1.0e-5     #Radius of the planet at the given distance (km)
+        radius = (xradius/Rr)*1.0e-5     #Radius of the planet at the given latitude (km)
 
         self.RADIUS = radius * 1.0e3     #Metres
+        
+        return radius, Rr, slatc, clatc
 
     ##################################################################################
 
@@ -901,38 +1004,19 @@ class Atmosphere_0(DumpStrMixin):
         Subroutine to calculate the gravity at each level following the method
         of Lindal et al., 1986, Astr. J., 90 (6), 1136-1146
         """
-
-        #Reading data and calculating some parameters
-        Grav = const.G
         
-        if self.IPLANET>0:  #Planet exists in dictionary
-            data = planet_info[str(int(self.IPLANET))]
-            self.PLANET_MASS = data["mass"]
-            self.PLANET_ROTATION = data["rotation"]
-            self.PLANET_FLATTEN = data["flatten"]
-            self.PLANET_J = data["Jcoeff"]
-            self.PLANET_RADIUS = data["radius"]
-
-        xgm = self.PLANET_MASS * Grav * 1.0e6
+        #Reading data and calculating some parameters
+        (r, Rr, slatc, clatc) = self.calc_radius()
+        
+        xgm = self.PLANET_MASS * const.G * 1.0e6
         xomega = 2.*np.pi / (self.PLANET_ROTATION*24.*3600.)
-        xellip=1.0/(1.0-self.PLANET_FLATTEN)
         Jcoeff = self.PLANET_J
         xcoeff = np.zeros(3)
         xcoeff[0] = Jcoeff[0] / 1.0e3
         xcoeff[1] = Jcoeff[1] / 1.0e6
         xcoeff[2] = Jcoeff[2] / 1.0e8
-        xradius = self.PLANET_RADIUS * 1.0e5   #cm
-
-        #Calculating some values to account for the latitude dependence
-        lat = 2 * np.pi * self.LATITUDE/360.      #Latitude in rad [float or (NLOCATIONS)]
-        latc = np.arctan(np.tan(lat)/xellip**2.)   #Converts planetographic latitude to planetocentric
-        slatc = np.sin(latc)
-        clatc = np.cos(latc)
-        Rr = np.sqrt(clatc**2 + (xellip**2. * slatc**2.))  #ratio of radius at equator to radius at current latitude [float or (NLOCATIONS)]
-        r = (xradius+self.H*1.0e2)/Rr    #Radial distance of each altitude point to centre of planet (cm) [(NP) or (NP,NLOCATIONS)]
-        radius = (xradius/Rr)*1.0e-5     #Radius of the planet at the given distance (km)  [float or (NLOCATIONS)]
-
-        self.RADIUS = radius * 1.0e3    
+        
+        
 
         #Calculating Legendre polynomials
         pol = np.zeros((6,self.NLOCATIONS))
@@ -1604,7 +1688,7 @@ class Atmosphere_0(DumpStrMixin):
         """
         Read the aerosol profiles from an aerosol.ref file
         """
-
+        
         if self.NLOCATIONS!=1:
             raise ValueError('error :: read_aerosol only works if NLOCATIONS=1')
             
@@ -1664,7 +1748,7 @@ class Atmosphere_0(DumpStrMixin):
 
         if self.NLOCATIONS!=1:
             raise ValueError('error :: write_aerosol only works if NLOCATIONS=1')
-            
+        
         f = open('aerosol.ref','w')
         f.write('#aerosol.ref\n')
         f.write('{:<15} {:<15}'.format(self.NP, self.NDUST))

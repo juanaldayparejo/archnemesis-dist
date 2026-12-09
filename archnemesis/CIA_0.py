@@ -344,6 +344,21 @@ class CIA_0(DumpStrMixin):
 
         self.read_ciatable(os.path.join(self.CIADATA,self.CIATABLE), dnu, NPARA)
 
+    def write_cia(self, overwrite : bool = False):
+        """
+        Write the .cia file
+        """
+        fpath = self.runname+'.cia'
+        
+        dnu = self.WAVEN[1] - self.WAVEN[0]
+        
+        if overwrite or not os.path.exists(fpath):
+            with open(fpath, 'w') as f:
+                ciatable_str = self.CIATABLE.replace('.h5', '.tab') if self.CIATABLE.endswith('.h5') else self.CIATABLE
+                f.write(f'{ciatable_str}\n')
+                f.write(f'{dnu}\n')
+                f.write(f'{self.NPARA}\n')
+
     ##################################################################################
 
     def plot_cia(self,logscale=False):

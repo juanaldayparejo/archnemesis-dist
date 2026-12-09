@@ -29,7 +29,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 #from archnemesis import *
-from archnemesis.Models import Models, ModelBase, ModelParameterEntry
+from archnemesis.Models import Models, ModelBase, ModelParameterEntry, ModelParameterElement
 from archnemesis.enum import AtmosphericProfileTypeEnum, GasEnum
 from archnemesis.helpers import io_helper
 from archnemesis.helpers import h5py_helper
@@ -202,17 +202,31 @@ class Variables_0(DumpStrMixin):
         return tuple(
             model.get_parameters_from_state_vector(
                 self.XA,
+                self.SA,
                 self.XN,
+                self.SX,
                 self.LX,
-                self.FIX
+                self.FIX,
+                self.NUM,
             )
             for model in self.models
         )
     
+    def iter_model_parameters(self) -> Iterable[ModelParameterEntry]:
+        for mp_dict in self.model_parameters:
+            for mp_name, mp_entry in mp_dict.items():
+                yield mp_entry
+    
+    def iter_model_parameter_elements(self) -> Iterable[ModelParameterElement]:
+        for mp_entry in self.iter_model_parameters():
+            for mp_element in mp_entry.iter_elements():
+                yield mp_element
+    
+    
     
     def model_parameters_as_string(
             self,
-        ) -> str:
+    ) -> str:
         """
         Returns a string of the model parameters (formatted as a table)
         """
@@ -225,7 +239,9 @@ class Variables_0(DumpStrMixin):
         )) + '\n'
         
         # Header for the table, i.e. column labels
-        p_tbl_hdr = ('i', 'model id', 'parameter name', 'apriori value', 'posterior value', 'apriori error')
+        p_tbl_hdr = (   'i'  , 'model id', 'parameter name', 'apriori value', 'error', 'posterior value', 'error',)
+        p_tbl_sep = ('| ', ' | ',      ' | ',            ' | ',           ' : ',   ' | ',             ' : ',   ' |')
+        p_tbl_lin = ('|-', '-|-',      '-|-',            '-|-',           '-:-',   '-|-',             '-:-',   '-|')
         p_tbl_col_widths = [len(x) for x in p_tbl_hdr]
         p_tbl_full_col_width = None
         p_str = []
@@ -237,30 +253,30 @@ class Variables_0(DumpStrMixin):
                 p_str.append([])
             first1 = True
             for p_name, p_val in mp[i-1].items():
-                is_log = self.LX[p_val.sv_slice] == 1
-                apriori_error = np.sqrt(np.diag(self.SA[p_val.sv_slice,p_val.sv_slice]))
-                apriori_error = np.where(is_log, apriori_error*p_val.apriori_value, apriori_error)
                 more_than_one_entry = len(p_val.apriori_value) > 1
-                for j, (fix, a, b, s) in enumerate(zip(p_val.is_fixed, p_val.apriori_value, p_val.posterior_value, apriori_error)):
+                for j, (fix, a, b, sa, sb) in enumerate(zip(p_val.is_fixed, p_val.apriori_value, p_val.posterior_value, p_val.apriori_error, p_val.posterior_error)):
                     
                     p_str[i].append((
                         f'{p_val.sv_slice.start+j}',
                         f'{p_val.model_id}' if first1 else '---', 
                         p_name+f'[{j}]' if more_than_one_entry else p_name, 
                         f'{a:07.2E}', 
+                        'FIXED' if fix else f'{sa:07.2E}',
                         'FIXED' if fix else f'{b:07.2E}',
-                        'FIXED' if fix else f'{s:07.2E}'
+                        'FIXED' if fix else f'{sb:07.2E}'
                     ))
                     first1 = False
                     #first2 = False
                     p_tbl_col_widths = [max(len(_1), _2) for _1,_2 in zip(p_str[i][-1], p_tbl_col_widths)]
         
-        tbl_sec_sep = '|-' + ('-|-'.join(('-'*w for w in p_tbl_col_widths))) + '-|'
+        tbl_sec_sep = ''.join((z+('-'*w)) for z,w in zip(p_tbl_lin[:-1], p_tbl_col_widths)) + p_tbl_lin[-1]
+        #tbl_sec_sep = '|-' + ('-|-'.join(('-'*w for w in p_tbl_col_widths))) + '-|'
         p_tbl_full_col_width = len(tbl_sec_sep)
         
         for i in range(len(p_str)):
             for j in range(len(p_str[i])):
-                p_str[i][j] = '| ' + (' | '.join((x.ljust(p_tbl_col_widths[k], ' ') for k,x in enumerate(p_str[i][j])))) + ' |'
+                #p_str[i][j] = '| ' + (' | '.join((x.ljust(p_tbl_col_widths[k], ' ') for k,x in enumerate(p_str[i][j])))) + ' |'
+                p_str[i][j] = (''.join((z+x.ljust(p_tbl_col_widths[k], ' ') for k,(z,x) in enumerate(zip(p_tbl_sep[:-1],p_str[i][j]))))) + p_tbl_sep[-1]
             p_str[i] = '\n'.join(p_str[i])
         
         p_str = (f'\n{tbl_sec_sep}\n').join(p_str)
@@ -277,7 +293,7 @@ class Variables_0(DumpStrMixin):
             self, 
             plot_dir : None | str = None, 
             show : bool = False
-        ):
+    ):
         """
         Plots the parameters of the models in the state vector
         

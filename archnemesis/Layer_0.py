@@ -918,8 +918,6 @@ def layer_average(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
     if XMOLWT is None:
         raise ValueError('error in layer_average :: XMOLWT must be defined')
     XMOLWT *= 1000. #Converting to molecular weight in g mol-1
-    else:
-        XMOLWT = np.zeros(NPRO)
     
     # HEIGHT = average layer height
     HEIGHT = np.zeros(NLAY)
@@ -1187,8 +1185,6 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
     if XMOLWT is None:
         raise ValueError('error in layer_average :: XMOLWT must be defined')
     XMOLWT *= 1000. #Converting to molecular weight in g mol-1
-    else:
-        XMOLWT = np.zeros(NPRO)
 
     # HEIGHT = average layer height
     HEIGHT = np.zeros(NLAY)

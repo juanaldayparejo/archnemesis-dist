@@ -1935,10 +1935,13 @@ def write_fcloud(npro,naero,height,frac,icloud, MakePlot=False):
     f.write('%i \t %i \n' % (npro,naero))
     
     for i in range(npro):
-        str1 = str('{0:7.6f}'.format(height[i]))+'\t'+str('{0:7.3f}'.format(frac[i]))
+    
+        f.write(f'{height[i]:7.6f}\t{frac[i]:7.3f}')
+        
         for j in range(naero):
-            str1 = str1+'\t'+str('{0:d}'.format(icloud[i,j]))
-            f.write(str1+'\n')
+            f.write(f'\t{icloud[i,j]:d}')
+        
+        f.write('\n')
 
     f.close()
 

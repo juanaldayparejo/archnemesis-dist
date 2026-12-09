@@ -33,8 +33,11 @@ class OutWidth:
         """
         if f.isatty():
             tty_cols = os.get_terminal_size().columns
-            if len(cls._set_out_width) != 0 and cls._set_out_width[-1] < tty_cols:
-                return cls._set_out_width[-1]
+            if tty_cols < 1 or len(cls._set_out_width) != 0 and cls._set_out_width[-1] < tty_cols:
+                if len(cls._set_out_width) > 0:
+                    return cls._set_out_width[-1]
+                else:
+                    return cls._default_out_width
             else:
                 return tty_cols
         else:
@@ -47,13 +50,13 @@ class OutWidth:
             cls._set_out_width = []
         else:
             if len(cls._set_out_width) != 0:
-                cls._set_out_width[-1] = width
+                cls._set_out_width[-1] = (width if width > 0 else cls._default_out_width)
             else:
-                cls._set_out_width = [width]
+                cls._set_out_width = [(width if width > 0 else cls._default_out_width)]
     
     @classmethod
     def push(cls,width):
-        cls._set_out_width.append(width)
+        cls._set_out_width.append((width if width > 0 else cls._default_out_width))
 
     @classmethod
     def pop(cls):

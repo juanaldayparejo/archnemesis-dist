@@ -656,7 +656,7 @@ class ForwardModel_0(DumpStrMixin):
 
     ###############################################################################################
 
-    def nemesisfmg(self):
+    def nemesisfmg(self) -> tuple[np.ndarray, np.ndarray]: # ([NCONV,NGEOM], [NCONV,NGEOM,NX]) # (SPECMOD, dSPECMOD)
 
         """
             FUNCTION NAME : nemesisfmg()
@@ -2143,25 +2143,6 @@ class ForwardModel_0(DumpStrMixin):
 
     ###############################################################################################
 
-    def chunked_execution(self, args):
-        """
-        This function takes chunks from the parallel execution in jacobian_nemesis and
-        distributes jobs within the chunks to execute_fm.
-
-        MODIFICATION HISTORY : Joe Penn (9/07/2024)
-        """
-        # Unpack args including both nemesisC and nemesisPT, plus n_jobs_internal
-        start, end, xnx, ixrun, nemesisSO, nemesisL, nemesisC, nemesisdisc, nemesisPT, YNtot, nfm, n_jobs_internal = args
-        
-        results = np.copy(YNtot)  # Local copy to prevent conflicts
-        for ifm in range(start, end):
-            # Pass to execute_fm including all flags and internal core count
-            inp = (ifm, nfm, xnx, ixrun, nemesisSO, nemesisL, nemesisC, nemesisdisc, nemesisPT, results, n_jobs_internal)
-            results = self.execute_fm(inp)
-        return start, results
-
-    ###############################################################################################
-
     def execute_fm(
             self, 
             task_id : int, # task id
@@ -2284,7 +2265,16 @@ class ForwardModel_0(DumpStrMixin):
     ###############################################################################################
 
 
-    def jacobian_nemesis(self, NCores=1, nemesisSO=False, nemesisL=False, nemesisC=False, nemesisdisc=False, nemesisPT=False, analytical_gradient=True):
+    def jacobian_nemesis(
+            self, 
+            NCores=1, 
+            nemesisSO=False, 
+            nemesisL=False, 
+            nemesisC=False, 
+            nemesisdisc=False, 
+            nemesisPT=False, 
+            analytical_gradient=True
+    ) -> tuple[np.ndarray, np.ndarray]: # ([NY], [NY,NX]) # (New measurement vector, Jacobian Matrix)
 
         """
 
@@ -2365,10 +2355,18 @@ class ForwardModel_0(DumpStrMixin):
 
         #self.Variables.NUM[:] = 1     #Uncomment for trying numerical differentiation
         if (
-            analytical_gradient is False                                             # If analytical gradients are turned off, gradients are all calculated numerically
-            or ((self.Scatter.ISCAT == ScatteringCalculationModeEnum.MULTIPLE_SCATTERING) and (not full_gradients)) # Multiple scattering gradients only with nemesisfmg
-            or ((self.Scatter.ISCAT != ScatteringCalculationModeEnum.MULTIPLE_SCATTERING) and (self.Scatter.ISCAT != ScatteringCalculationModeEnum.THERMAL_EMISSION))  #Other scattering calculations: gradients calculated numerically
-            or (self.Layer.LAYTYP == LayerTypeEnum.EQUAL_PATH_LENGTH) #The layer derivatives do not include the change of the heights for LAYTYP=3
+            analytical_gradient is False # If analytical gradients are turned off, gradients are all calculated numerically
+            or (
+                (self.Scatter.ISCAT == ScatteringCalculationModeEnum.MULTIPLE_SCATTERING) 
+                and (not full_gradients)
+            ) # Multiple scattering gradients only with nemesisfmg
+            or (
+                (self.Scatter.ISCAT != ScatteringCalculationModeEnum.MULTIPLE_SCATTERING) 
+                and (self.Scatter.ISCAT != ScatteringCalculationModeEnum.THERMAL_EMISSION)
+            ) # Other scattering calculations: gradients calculated numerically
+            or (
+                self.Layer.LAYTYP == LayerTypeEnum.EQUAL_PATH_LENGTH
+            ) #The layer derivatives do not include the change of the heights for LAYTYP=3
         ):
             sv_numerical_grads = np.ones((state_vector.size,), dtype=bool)
         else:
@@ -2402,7 +2400,7 @@ class ForwardModel_0(DumpStrMixin):
                 self.scattering_threads = 1
         
             self.Measurement.pack_array_by_geom(SPECMOD, out=YN)
-            KK[:,analytical_grad_idxs] = self.Measurement.pack_array_by_geom(dSPECMOD)[:, analytical_grad_idxs]
+            KK[:,analytical_grad_idxs] = self.Measurement.pack_array_by_geom(dSPECMOD)[..., analytical_grad_idxs]
             state_vector_calc_complete = True
         
         
@@ -2410,8 +2408,9 @@ class ForwardModel_0(DumpStrMixin):
         if numerical_grad_idxs.size >= 1:
         
             YN_pertrubations = np.zeros((self.Measurement.NY, numerical_grad_idxs.size), dtype=float)
-        
-            # If we have not yet got the state vector calculation, add it to the gradients to the list of calculations
+            
+            # Construct the list of calculations.
+            # If we have not yet got the state vector calculation, remember to add it to the list of calculations
             n_calcs = numerical_grad_idxs.size + (0 if state_vector_calc_complete else 1)
             n_cores = NCores if NCores is not None else 1
             job_pool_size = min(n_calcs, n_cores)
@@ -2435,6 +2434,8 @@ class ForwardModel_0(DumpStrMixin):
                 job_arg_list.append(
                     (sv_idx, result_idx, state_vector_perturbations[sv_idx], static_kwargs)
                 )
+            
+            # At this point we have the list of calculations we want to perform (in `job_arg_list`)
             
             n_tasks = len(job_arg_list)
             _lgr.info(f'{n_tasks=}')
@@ -2461,10 +2462,6 @@ class ForwardModel_0(DumpStrMixin):
             
             _lgr.info(f'{KK.shape=} {YN_pertrubations.shape=} {YN.shape=} {self.Variables.DSTEP.shape=}')
             KK[:,numerical_grad_idxs] = (YN_pertrubations - YN[:,None]) / self.Variables.DSTEP[None,numerical_grad_idxs]
-        
-        
-        
-        
         
         return YN, KK
 
