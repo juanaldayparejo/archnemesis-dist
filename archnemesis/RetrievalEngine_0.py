@@ -1,4 +1,9 @@
+"""
+NOTE: Currently unused
 
+This is intended to be a parent class for all classes that perform retrievals. This way we can have a consistent interface
+when dealing with OptimalEstimation, NestedSampling, or whatever else we want to use.
+"""
 
 import dataclasses as dc
 
