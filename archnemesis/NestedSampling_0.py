@@ -94,22 +94,23 @@ class NestedSampling_0(DumpStrMixin):
     @classmethod
     def create_from(
             cls, 
-            Variables    : ans.Variables_0,
-            Measurement  : ans.Measurement_0,
-            ForwardModel : ans.ForwardModel_0,
-            NS_prefix    : str                = 'chains/', 
-            nemesisSO    : bool               = False, 
-            nemesisL     : bool               = False, 
-            nemesisdisc  : bool               = False, 
-            nemesisPT    : bool               = False, 
-            nemesisC     : bool               = False,
+            Variables     : ans.Variables_0,
+            Measurement   : ans.Measurement_0,
+            ForwardModel  : ans.ForwardModel_0,
+            n_live_points : int                = 400,
+            NS_prefix     : str                = 'chains/', 
+            nemesisSO     : bool               = False, 
+            nemesisL      : bool               = False, 
+            nemesisdisc   : bool               = False, 
+            nemesisPT     : bool               = False, 
+            nemesisC      : bool               = False,
     ) -> Self:
         assert nemesisSO == False, "Nested sampling cannot run with solar occultation optimisations"
         assert nemesisL == False, "Nested sampling cannot run with multiple limb geometery optimisations"
         assert nemesisdisc == False, "Nested sampling cannot run with disc averaged observation optimisations"
         assert nemesisPT == False, "Nested sampling cannot run with primary transit observation optimisations"
         
-        instance = NestedSampling_0(nemesisC=nemesisC)
+        instance = NestedSampling_0(N_LIVE_POINTS=n_live_points, nemesisC=nemesisC)
         
         # Defining the NestedSampling class
         instance.load_apriori_state_vector_data(Variables)

@@ -1839,6 +1839,7 @@ class Retrieval(DumpStrMixin):
 	def run_nested_sampling(
 			self,
 			n_cores : None | int = None,
+			n_live_points : int = 400,
 			retrieval_result_dir : str = 'chains', # NOTE: NestedSampling_0 requires this value ends in a path separator, we add that when we pass it to the class so we don't need to ensure that is the case here.
 			restart : bool = False,
 			do_plot : bool = True,
@@ -1901,6 +1902,7 @@ class Retrieval(DumpStrMixin):
 							f" filetype=ArchNemesisFileTypeEnum.{self.filetype.name},",
 						").run_nested_sampling(",
 								f"n_cores={n_cores}, ",
+								f"n_live_points={n_live_points},",
 								f"retrieval_result_dir='{retrieval_result_dir}',",
 								"restart=False,",
 								"do_plot=False,",
@@ -1937,6 +1939,7 @@ class Retrieval(DumpStrMixin):
 			self.Variables,
 			self.Measurement,
 			self._get_forward_model_instance(n_cores = n_cores, new=restart),
+			n_live_points = n_live_points,
 			NS_prefix = (retrieval_result_dir if retrieval_result_dir.endswith(os.sep) else (retrieval_result_dir+os.sep)),
 			**self._forward_model_optimisation_flags.asdict()
 		)

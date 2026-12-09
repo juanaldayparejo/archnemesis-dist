@@ -57,6 +57,7 @@ def create_parser():
 	nested_sampling_parser = retrieval_engine_subparsers.add_parser('NestedSampling', help='PLACEHOLDER')
 	#nested_sampling_parser.add_argument('-n', '--n_cores', type=int, help='Number of cores to run parallelised processes on (default is to use the number specified in the input files)', default=None)
 	nested_sampling_parser.add_argument('--no_mpi', dest='mpi_start', action='store_false', help='If present will not run in parallel despite the value of the `--n_cores` argument', default=True)
+	nested_sampling_parser.add_argument('--n_live_points', type=int, help='Number of live points to use for nested sampling, more is slower but better mapping of posterior distribution (default=400)', default=400)
 
 	retrieval_engine_subparsers._choices_actions[-1].help = get_arg_usage_str(nested_sampling_parser)
 
