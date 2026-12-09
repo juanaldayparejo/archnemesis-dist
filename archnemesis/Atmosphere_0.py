@@ -25,6 +25,7 @@ Created on Tue Mar 16 17:27:12 2021
 Atmosphere Class.
 """
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 from scipy.special import legendre
@@ -48,6 +49,15 @@ _lgr = logging.getLogger(__name__)
 #_lgr.setLevel(logging.DEBUG)
 _lgr.setLevel(logging.INFO)
 
+class PlanetData(NamedTuple):
+    NAME     : None | str # Name of the planet
+    FLATTEN  : float      # "flattening" parameter (related to eccentricity of oblate spheroid)
+    J        : np.ndarray # gravity calculation coefficients
+    ROTATION : float      # rotation period
+    MASS     : float      # (kg)
+    RADIUS   : float      # (m)
+
+
 
 
 class Atmosphere_0(DumpStrMixin):
@@ -63,7 +73,8 @@ class Atmosphere_0(DumpStrMixin):
             NDUST=0, 
             NLOCATIONS=1, 
             IPLANET=PlanetEnum.CUSTOM, 
-            AMFORM=AtmosphericProfileFormatEnum.CALC_MOLECULAR_WEIGHT_SCALE_VMR_TO_ONE
+            AMFORM=AtmosphericProfileFormatEnum.CALC_MOLECULAR_WEIGHT_SCALE_VMR_TO_ONE,
+            CUSTOM_PLANET_DATA : None | PlanetData = None
     ):
         """
             Set up an atmosphere profile with NP points and NVMR gases.
@@ -175,13 +186,14 @@ class Atmosphere_0(DumpStrMixin):
         self.NLOCATIONS = NLOCATIONS
         self.Fortran = Fortran
         
-        #Planetary parameters
-        self.PLANET_NAME=None
-        self.PLANET_FLATTEN=0.0
-        self.PLANET_J=[0.,0.,0.]
-        self.PLANET_ROTATION=100000.0
-        self.PLANET_MASS=None
-        self.PLANET_RADIUS=None
+        ## Planetary parameters ##
+        # NOTE: `self.IPLANET` must be set later, after `self,PLANET` has been set
+        if IPLANET == PlanetEnum.CUSTOM:
+            assert CUSTOM_PLANET_DATA is not None, f"a custom planet (ID {IPLANET}) must pass `CUSTOM_PLANET_DATA`"
+            self.PLANET = CUSTOM_PLANET_DATA
+        else:
+            assert CUSTOM_PLANET_DATA is None, f"a non-custom planet ID {IPLANET} must not use `CUSTOM_PLANET_DATA`"
+            self.PLANET = None
 
         # Input the following profiles using the edit_ methods.
         self.RADIUS = None    # [NLOCATIONS] (meters) Radius of planet at i^th location
@@ -264,10 +276,10 @@ class Atmosphere_0(DumpStrMixin):
         assert self.IPLANET in PlanetEnum, \
             f"IPLANET must be one of {tuple(PlanetEnum)}"
         
-        if self.IPLANET==-1: #Custom planet
-            assert np.issubdtype(type(self.PLANET_MASS), np.floating) == True , \
+        if self.IPLANET == PlanetEnum.CUSTOM: #Custom planet
+            assert np.issubdtype(type(self.PLANET.MASS), np.floating) == True , \
                 'PLANET_MASS must be defined if custom planet'
-            assert np.issubdtype(type(self.PLANET_RADIUS), np.floating) == True , \
+            assert np.issubdtype(type(self.PLANET.RADIUS), np.floating) == True , \
                 'PLANET_RADIUS must be defined if custom planet'    
             
         assert len(self.ID) == self.NVMR , \
@@ -347,7 +359,7 @@ class Atmosphere_0(DumpStrMixin):
         Subroutine to print summary of information about the class
         """
 
-        _lgr.info(f'Planet :: {self.PLANET_NAME}')
+        _lgr.info(f'Planet :: {self.PLANET.NAME}')
         _lgr.info(f'Number of profiles ::  {(self.NLOCATIONS)}')
         _lgr.info(f'Latitude of profiles ::  {(self.LATITUDE)}')
         _lgr.info(f'Number of altitude points ::  {(self.NP)}')
@@ -415,28 +427,28 @@ class Atmosphere_0(DumpStrMixin):
 
             dset = h5py_helper.store_data(grp, 'IPLANET', self.IPLANET)
             dset.attrs['title'] = "Planet ID"
-            dset.attrs['type'] = self.PLANET_NAME
+            dset.attrs['type'] = self.PLANET.NAME
             
             
-            if self.IPLANET==-1: #Custom planet
-                dset = h5py_helper.store_data(grp, 'PLANET_MASS', self.PLANET_MASS)
+            if self.IPLANET == PlanetEnum.CUSTOM: #Custom planet
+                dset = h5py_helper.store_data(grp, 'PLANET_MASS', self.PLANET.MASS)
                 dset.attrs['title'] = "Planet mass"
                 dset.attrs['units'] = "kg"
                 
-                dset = h5py_helper.store_data(grp, 'PLANET_RADIUS', self.PLANET_RADIUS)
+                dset = h5py_helper.store_data(grp, 'PLANET_RADIUS', self.PLANET.RADIUS)
                 dset.attrs['title'] = "Planet radius"
                 dset.attrs['units'] = "km"
                 
-                if self.PLANET_ROTATION!=100000.0:
-                    dset = h5py_helper.store_data(grp, 'PLANET_ROTATION', self.PLANET_ROTATION)
+                if self.PLANET.ROTATION!=100000.0:
+                    dset = h5py_helper.store_data(grp, 'PLANET_ROTATION', self.PLANET.ROTATION)
                     dset.attrs['title'] = "Planet rotation period"
                     dset.attrs['units'] = "days"
                     
-                if self.PLANET_FLATTEN!=0.0:
-                    dset = h5py_helper.store_data(grp, 'PLANET_FLATTEN', self.PLANET_FLATTEN)
+                if self.PLANET.FLATTEN!=0.0:
+                    dset = h5py_helper.store_data(grp, 'PLANET_FLATTEN', self.PLANET.FLATTEN)
                     dset.attrs['title'] = "Planet flattening"
                     
-                    dset = h5py_helper.store_data(grp, 'PLANET_J', self.PLANET_J)
+                    dset = h5py_helper.store_data(grp, 'PLANET_J', self.PLANET.J)
                     dset.attrs['title'] = "Planet J parameters"
 
 
@@ -523,16 +535,15 @@ class Atmosphere_0(DumpStrMixin):
                 TEMP_IPLANET : PlanetEnum = PlanetEnum(h5py_helper.retrieve_data(f, name+'/IPLANET'))
 
                 #Custom planet
-                if self.IPLANET==-1:
-                    self.PLANET_NAME = f[name+'/IPLANET'].attrs.get('type','Custom Planet')
-                    self.PLANET_MASS = h5py_helper.retrieve_data(f, name+'/PLANET_MASS')
-                    self.PLANET_RADIUS = h5py_helper.retrieve_data(f, name+'/PLANET_RADIUS')
-                    if(name + '/' + 'PLANET_J' in f)==True:
-                        self.PLANET_J = h5py_helper.retrieve_data(f, name+'/PLANET_J')
-                    if(name + '/' + 'PLANET_FLATTEN' in f)==True:
-                        self.PLANET_FLATTEN = h5py_helper.retrieve_data(f, name+'/PLANET_FLATTEN')
-                    if(name + '/' + 'PLANET_ROTATION' in f)==True:
-                        self.PLANET_ROTATION = h5py_helper.retrieve_data(f, name+'/PLANET_ROTATION')
+                if self.IPLANET == PlanetEnum.CUSTOM:
+                    self.PLANET = PlanetData(
+                        NAME     = f[name+'/IPLANET'].attrs.get('type','Custom Planet'),
+                        MASS     = h5py_helper.retrieve_data(f, name+'/PLANET_MASS'),
+                        RADIUS   = h5py_helper.retrieve_data(f, name+'/PLANET_RADIUS'),
+                        J        = h5py_helper.retrieve_data(f, name+'/PLANET_J', default=np.array([0.0, 0.0, 0.0])),
+                        FLATTEN  = h5py_helper.retrieve_data(f, name+'/PLANET_FLATTEN', default=0.0),
+                        ROTATION = h5py_helper.retrieve_data(f, name+'/PLANET_ROTATION', default=1_000_000_000)
+                    )
                 self.IPLANET = TEMP_IPLANET
                 
                 if self.NLOCATIONS==1:
@@ -954,25 +965,29 @@ class Atmosphere_0(DumpStrMixin):
             Load the planet data from archnemesis data sets, or check existing values if custom planet
         """
         
-        if self.IPLANET > 0: # we have a non-custom planet
+        if self.IPLANET == PlanetEnum.CUSTOM:
+            # We have a custom planet, ensure that all the required fields are filled out
+            _lgr.info(f'Using a custom planet ID {self.IPLANET} with {self.PLANET=}')
+            
+            for name, value in self.PLANET._asdict().items():
+                assert value is not None, f"Planet attribute {name} must not be None"
+        
+        else: 
+            # we have a non-custom planet
+            
             data = planet_info.get(str(int(self.IPLANET)), None)
             if data is None:
                 _lgr.error(f'Cannot calculate gravity for planet ID {self.IPLANET} as ID is not present in module `archnemesis.Data.planet_data`')
                 raise RuntimeError(f'Planet ID {self.IPLANET} not present in planet info data')
             else:
-                self.PLANET_NAME = data["name"]
-                self.PLANET_MASS = data["mass"]
-                self.PLANET_ROTATION = data["rotation"]
-                self.PLANET_FLATTEN = data["flatten"]
-                self.PLANET_J = data["Jcoeff"]
-                self.PLANET_RADIUS = data["radius"]
-        
-        else: # We have a custom planet, ensure that all the required fields are filled out
-            self.PLANET_NAME = self.PLANET_NAME if self.PLANET_NAME is None else 'Custom Planet'
-            _lgr.info(f'Using a custom planet ID {self.IPLANET} name "{self.PLANET_NAME}"')
-            assert_not_none_attrs = ('PLANET_MASS', 'PLANET_ROTATION', 'PLANET_FLATTEN', 'PLANET_J', 'PLANET_RADIUS')
-            for assert_not_none_attr in assert_not_none_attrs:
-                assert assert_not_none_attr is not None, f"Custom Planet(ID={self.IPLANET}, name={self.PLANET_NAME}) must have set attribute '{assert_not_none_attr}' to a value on Atmosphere_0 instance"
+                self.PLANET = PlanetData(
+                    NAME = data["name"],
+                    MASS = data["mass"],
+                    ROTATION = data["rotation"],
+                    FLATTEN = data["flatten"],
+                    J = data["Jcoeff"],
+                    RADIUS = data["radius"],
+                )
         
         return
         
@@ -982,8 +997,8 @@ class Atmosphere_0(DumpStrMixin):
         """
 
         #Getting the information about the planet
-        xradius = self.PLANET_RADIUS * 1.0e5   #cm
-        xellip=1.0/(1.0-self.PLANET_FLATTEN)
+        xradius = self.PLANET.RADIUS * 1.0e5   #cm
+        xellip=1.0/(1.0-self.PLANET.FLATTEN)
 
         #Calculating some values to account for the latitude dependence
         lat = 2 * np.pi * self.LATITUDE/360.      #Latitude in rad
@@ -1008,9 +1023,9 @@ class Atmosphere_0(DumpStrMixin):
         #Reading data and calculating some parameters
         (r, Rr, slatc, clatc) = self.calc_radius()
         
-        xgm = self.PLANET_MASS * const.G * 1.0e6
-        xomega = 2.*np.pi / (self.PLANET_ROTATION*24.*3600.)
-        Jcoeff = self.PLANET_J
+        xgm = self.PLANET.MASS * const.G * 1.0e6
+        xomega = 2.*np.pi / (self.PLANET.ROTATION*24.*3600.)
+        Jcoeff = self.PLANET.J
         xcoeff = np.zeros(3)
         xcoeff[0] = Jcoeff[0] / 1.0e3
         xcoeff[1] = Jcoeff[1] / 1.0e6
