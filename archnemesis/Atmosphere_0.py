@@ -220,7 +220,6 @@ class Atmosphere_0(DumpStrMixin):
         # private attributes
         self._iplanet = None
         self._amform = None
-        self._h
         
         # set properties
         self.IPLANET = IPLANET
@@ -244,14 +243,6 @@ class Atmosphere_0(DumpStrMixin):
     def AMFORM(self, value):
         self._amform = AtmosphericProfileFormatEnum(value)
 
-    @property
-    def H(self) -> np.ndarray:
-        return self._h
-    
-    @H.setter
-    def H(self, value : np.ndarray):
-        _lgr.dev(f'Setting Atmosphere_0 instance attribute "H" to {value}',stacklevel=2)
-        self._h = value
 
     def sanity_check(self):
         """
