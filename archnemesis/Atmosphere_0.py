@@ -25,7 +25,8 @@ Created on Tue Mar 16 17:27:12 2021
 Atmosphere Class.
 """
 from pathlib import Path
-from typing import NamedTuple
+import dataclasses as dc
+from typing import Self
 
 import numpy as np
 from scipy.special import legendre
@@ -49,14 +50,19 @@ _lgr = logging.getLogger(__name__)
 #_lgr.setLevel(logging.DEBUG)
 _lgr.setLevel(logging.INFO)
 
-class PlanetData(NamedTuple):
+
+@dc.dataclass(slots=True)
+class PlanetData:
     NAME     : None | str # Name of the planet
-    FLATTEN  : float      # "flattening" parameter (related to eccentricity of oblate spheroid)
-    J        : np.ndarray # gravity calculation coefficients
-    ROTATION : float      # rotation period
     MASS     : float      # (kg)
     RADIUS   : float      # (m)
+    J        : np.ndarray # gravity calculation coefficients
+    FLATTEN  : float      # "flattening" parameter (related to eccentricity of oblate spheroid) (R_equator - R_pole)/R_equator
+    ROTATION : float      # rotation period
 
+    @classmethod
+    def create_default(cls) -> Self:
+        return cls('Custom Planet', None, None, np.array([0,0,0]), 0.0, 1_000_000_000)
 
 
 
@@ -74,7 +80,7 @@ class Atmosphere_0(DumpStrMixin):
             NLOCATIONS=1, 
             IPLANET=PlanetEnum.CUSTOM, 
             AMFORM=AtmosphericProfileFormatEnum.CALC_MOLECULAR_WEIGHT_SCALE_VMR_TO_ONE,
-            CUSTOM_PLANET_DATA : None | PlanetData = None
+            CUSTOM_PLANET_DATA : None | PlanetData = None,
     ):
         """
             Set up an atmosphere profile with NP points and NVMR gases.
@@ -188,13 +194,8 @@ class Atmosphere_0(DumpStrMixin):
         
         ## Planetary parameters ##
         # NOTE: `self.IPLANET` must be set later, after `self,PLANET` has been set
-        if IPLANET == PlanetEnum.CUSTOM:
-            assert CUSTOM_PLANET_DATA is not None, f"a custom planet (ID {IPLANET}) must pass `CUSTOM_PLANET_DATA`"
-            self.PLANET = CUSTOM_PLANET_DATA
-        else:
-            assert CUSTOM_PLANET_DATA is None, f"a non-custom planet ID {IPLANET} must not use `CUSTOM_PLANET_DATA`"
-            self.PLANET = None
-
+        self.PLANET = CUSTOM_PLANET_DATA if CUSTOM_PLANET_DATA is not None else PlanetData.create_default()
+        
         # Input the following profiles using the edit_ methods.
         self.RADIUS = None    # [NLOCATIONS] (meters) Radius of planet at i^th location
         self.LATITUDE = None  #float or (NLOCATIONS)
@@ -219,6 +220,7 @@ class Atmosphere_0(DumpStrMixin):
         # private attributes
         self._iplanet = None
         self._amform = None
+        self._h
         
         # set properties
         self.IPLANET = IPLANET
@@ -241,6 +243,15 @@ class Atmosphere_0(DumpStrMixin):
     @AMFORM.setter
     def AMFORM(self, value):
         self._amform = AtmosphericProfileFormatEnum(value)
+
+    @property
+    def H(self) -> np.ndarray:
+        return self._h
+    
+    @H.setter
+    def H(self, value : np.ndarray):
+        _lgr.dev(f'Setting Atmosphere_0 instance attribute "H" to {value}',stacklevel=2)
+        self._h = value
 
     def sanity_check(self):
         """
@@ -277,10 +288,8 @@ class Atmosphere_0(DumpStrMixin):
             f"IPLANET must be one of {tuple(PlanetEnum)}"
         
         if self.IPLANET == PlanetEnum.CUSTOM: #Custom planet
-            assert np.issubdtype(type(self.PLANET.MASS), np.floating) == True , \
-                'PLANET_MASS must be defined if custom planet'
-            assert np.issubdtype(type(self.PLANET.RADIUS), np.floating) == True , \
-                'PLANET_RADIUS must be defined if custom planet'    
+            for name, value in self.PLANET._asdict().items():
+                assert value is not None, f"Planet attribute {name} must not be None"
             
         assert len(self.ID) == self.NVMR , \
             'ID must have size (NVMR)'
@@ -535,7 +544,7 @@ class Atmosphere_0(DumpStrMixin):
                 TEMP_IPLANET : PlanetEnum = PlanetEnum(h5py_helper.retrieve_data(f, name+'/IPLANET'))
 
                 #Custom planet
-                if self.IPLANET == PlanetEnum.CUSTOM:
+                if TEMP_IPLANET == PlanetEnum.CUSTOM:
                     self.PLANET = PlanetData(
                         NAME     = f[name+'/IPLANET'].attrs.get('type','Custom Planet'),
                         MASS     = h5py_helper.retrieve_data(f, name+'/PLANET_MASS'),
@@ -968,9 +977,6 @@ class Atmosphere_0(DumpStrMixin):
         if self.IPLANET == PlanetEnum.CUSTOM:
             # We have a custom planet, ensure that all the required fields are filled out
             _lgr.info(f'Using a custom planet ID {self.IPLANET} with {self.PLANET=}')
-            
-            for name, value in self.PLANET._asdict().items():
-                assert value is not None, f"Planet attribute {name} must not be None"
         
         else: 
             # we have a non-custom planet
@@ -1010,7 +1016,7 @@ class Atmosphere_0(DumpStrMixin):
 
         self.RADIUS = radius * 1.0e3     #Metres
         
-        return radius, Rr, slatc, clatc
+        return Rr, slatc, clatc
 
     ##################################################################################
 
@@ -1018,12 +1024,14 @@ class Atmosphere_0(DumpStrMixin):
         """
         Subroutine to calculate the gravity at each level following the method
         of Lindal et al., 1986, Astr. J., 90 (6), 1136-1146
+        
+        NOTE: Calculation performed in CGS
         """
-        
         #Reading data and calculating some parameters
-        (r, Rr, slatc, clatc) = self.calc_radius()
-        
-        xgm = self.PLANET.MASS * const.G * 1.0e6
+        (Rr, slatc, clatc) = self.calc_radius()
+        r = self.RADIUS * 1E2 # radius in cm
+                
+        xgm = self.PLANET.MASS * const.G * 1E6 # mass (kg)  G (m^{3}.kg^{-1}.s^{-2}) convert to CGS units
         xomega = 2.*np.pi / (self.PLANET.ROTATION*24.*3600.)
         Jcoeff = self.PLANET.J
         xcoeff = np.zeros(3)
@@ -1031,14 +1039,12 @@ class Atmosphere_0(DumpStrMixin):
         xcoeff[1] = Jcoeff[1] / 1.0e6
         xcoeff[2] = Jcoeff[2] / 1.0e8
         
-        
-
         #Calculating Legendre polynomials
         pol = np.zeros((6,self.NLOCATIONS))
         for i in range(6):
             Pn = legendre(i+1)
             pol[i,:] = Pn([slatc])
-
+        
         #Evaluate radial contribution from summation
         # for first three terms,
         #then subtract centrifugal effect.
@@ -1061,9 +1067,9 @@ class Atmosphere_0(DumpStrMixin):
         gtheta = (gtheta1 * xgm/r**2) + (r * xomega**2 * clatc * slatc)
 
         #Combine the two components and write the result
-        gtot = np.sqrt(gradial**2. + gtheta**2.)*0.01   #m/s2
+        gtot = np.sqrt(gradial**2. + gtheta**2.)   #cm/s2
 
-        self.GRAV = gtot
+        self.GRAV = (gtot * 1E-2) # m/s2
 
     ##################################################################################
 
@@ -1164,6 +1170,7 @@ class Atmosphere_0(DumpStrMixin):
 
     ##################################################################################
 
+
     def adjust_hydrostatH(self):
         """
         Subroutine to rescale the heights of a H/P/T profile according to
@@ -1171,7 +1178,6 @@ class Atmosphere_0(DumpStrMixin):
 
         Note : Only valid if NLOCATIONS = 1
         """
-
 
         if self.NLOCATIONS==1:
 
@@ -1183,10 +1189,10 @@ class Atmosphere_0(DumpStrMixin):
 
             xdepth = 100.
             self.HYDROSTAT_PASSES = []      #heights and gravity at the start of each pass (for the gradients)
+            h = np.zeros(self.NP)
+            p = np.zeros(self.NP)
+            
             while xdepth>1:
-
-                h = np.zeros(self.NP)
-                p = np.zeros(self.NP)
                 h[:] = self.H
                 p[:] = self.P
 
@@ -1195,27 +1201,23 @@ class Atmosphere_0(DumpStrMixin):
 
                 #Calculate the gravity at each altitude level
                 self.calc_grav()
+                
                 #Calculate the scale height
-                R = const.R
-                scale = R * self.T / (self.MOLWT * self.GRAV)   #scale height (m)
+                scale = const.R * self.T / (self.MOLWT * self.GRAV)   #scale height (m)
                 self.HYDROSTAT_PASSES.append((self.H.copy(), self.GRAV.copy()))
 
-                p[:] = self.P
                 if ((ialt>0) & (ialt<self.NP-1)):
                     h[ialt] = 0.0
 
                 #nupper = self.NP - ialt - 1
                 for i in range(ialt+1,self.NP):
                     sh = 0.5 * (scale[i-1] + scale[i])
-                    #self.H[i] = self.H[i-1] - sh * np.log(self.P[i]/self.P[i-1])
                     h[i] = h[i-1] - sh * np.log(p[i]/p[i-1])
 
                 for i in range(ialt-1,-1,-1):
                     sh = 0.5 * (scale[i+1] + scale[i])
-                    #self.H[i] = self.H[i+1] - sh * np.log(self.P[i]/self.P[i+1])
                     h[i] = h[i+1] - sh * np.log(p[i]/p[i+1])
 
-                #atdepth1 = self.H[self.NP-1] - self.H[0]
                 atdepth1 = h[self.NP-1] - h[0]
 
                 xdepth = 100.*abs((atdepth1-atdepth)/atdepth)
@@ -1251,10 +1253,10 @@ class Atmosphere_0(DumpStrMixin):
 
 
             xdepth = np.ones(self.NLOCATIONS)*100.
+            h = np.zeros(self.H.shape)
+            p = np.zeros(self.H.shape)
+            
             while xdepth.max()>1.0:
-                
-                h = np.zeros(self.H.shape)
-                p = np.zeros(self.H.shape)
                 h[:,:] = self.H[:,:]
                 p[:,:] = self.P[:,:]
             
@@ -1659,44 +1661,51 @@ class Atmosphere_0(DumpStrMixin):
         """
 
         if self.NLOCATIONS>1:
-            raise ValueError('error :: write_ref only works if NLOCATIONS=1')
+            raise ValueError('ERROR :: write_ref only works if NLOCATIONS=1')
 
-        fref = open(self.runname+'.ref','w')
-        fref.write('\t %i \n' % (self.AMFORM))
-        nlat = 1    #Would need to be updated to include more latitudes
-        fref.write('\t %i \n' % (nlat))
+        table_col_sep = ' '
+        nlat : int = 1
 
-        if self.AMFORM==AtmosphericProfileFormatEnum.MOLECULAR_WEIGHT_DEFINED:
-            fref.write('\t %i \t %7.4f \t %i \t %i \t %7.4f \n' % (self.IPLANET,self.LATITUDE,self.NP,self.NVMR,self.MOLWT[0]*1.0e3))
-        elif self.AMFORM in (
-                AtmosphericProfileFormatEnum.CALC_MOLECULAR_WEIGHT_SCALE_VMR_TO_ONE,
-                AtmosphericProfileFormatEnum.CALC_MOLECULAR_WEIGHT_DO_NOT_SCALE_VMR
-            ):
-            fref.write('\t %i \t %7.4f \t %i \t %i \n' % (self.IPLANET,self.LATITUDE,self.NP,self.NVMR))
-        else:
-            raise ValueError(f'Atmosphere_0.AMFORM must be one of {tuple(AtmosphericProfileFormatEnum)}')
+        with open(self.runname+'.ref', 'w') as f:
             
-        #gasname = [''] * self.NVMR
-        header = [''] * (3+self.NVMR)
-        header[0] = 'height(km)'
-        header[1] = 'press(atm)'
-        header[2] = 'temp(K)  '
-        str1 = header[0]+'\t'+header[1]+'\t'+header[2]
-        for i in range(self.NVMR):
-            fref.write('\t %i \t %i\n' % (self.ID[i],self.ISO[i]))
-            strgas = 'GAS'+str(i+1)+'_vmr'
-            str1 = str1+'\t'+strgas
-
-        fref.write(str1+'\n')
-
-        for i in range(self.NP):
-            str1 = str('{0:7.3f}'.format(self.H[i]/1.0e3))+'\t'+str('{0:7.6e}'.format(self.P[i]/101325.))+'\t'+str('{0:7.4f}'.format(self.T[i]))
+            ## Write first set of data ##
+            
+            f.write(f'{int(self.AMFORM):>12}\n')
+            f.write(f'{nlat:>12}\n')
+            
+            f.write(f'{self.IPLANET:>12} {self.LATITUDE:> 12.4f} {self.NP:>12} {self.NVMR:>12}')
+            if self.AMFORM==AtmosphericProfileFormatEnum.MOLECULAR_WEIGHT_DEFINED:
+                f.write(f' {self.MOLWT[0]*1E3}')
+            f.write('\n')
+            
+            ## Write gas ids ##
             for j in range(self.NVMR):
-                str1 = str1+'\t'+str('{0:7.6e}'.format(self.VMR[i,j]))
-            fref.write(str1+'\n')
+                f.write(f'{self.ID[j]:>12} {self.ISO[j]:>12}\n')
+                
+            ## Write table ##
+            header : tuple[str,...] = ('height(km)', 'press(atm)', 'temp(K)', *(f'Gas{j+1}_vmr' for j in range(self.NVMR)))
+            col_widths = [len(x) for x in header]
+            rows = []
+            for i in range(self.NP):
+                a_row = (
+                    f'{self.H[i]/1E3: 12.5E}',
+                    f'{self.P[i]/101325: 12.5E}',
+                    f'{self.T[i]: 12.5E}',
+                    *(f'{self.VMR[i,j]:12.5E}' for j in range(self.NVMR))
+                )
+                for k in range(len(col_widths)):
+                    row_width_k = len(a_row[k])
+                    col_widths[k] = col_widths[k] if row_width_k <= col_widths[k] else row_width_k
+                
+                rows.append(a_row)
 
-        fref.close()
-
+            col_hdr_fmt_str = table_col_sep.join([f'{{{i}:>{w}}}' for i,w in enumerate(col_widths)]) + '\n'
+            col_row_fmt_str = table_col_sep.join([f'{{{i}:>{w}}}' for i,w in enumerate(col_widths)]) + '\n'
+            
+            f.write(col_hdr_fmt_str.format(*header))
+            for a_row in rows:
+                f.write(col_row_fmt_str.format(*a_row))
+        
     ##################################################################################
 
     def read_aerosol(self):
@@ -1750,7 +1759,7 @@ class Atmosphere_0(DumpStrMixin):
         self.NP = npro
         self.NDUST = naero
         if self.H is None:
-            self.edit_H(height*1.0e3)   #m
+            self.edit_H(height*1E3)   #m
 
         self.edit_DUST(aerodens)    #particles per gram of atm
 
@@ -1764,17 +1773,19 @@ class Atmosphere_0(DumpStrMixin):
         if self.NLOCATIONS!=1:
             raise ValueError('error :: write_aerosol only works if NLOCATIONS=1')
         
-        f = open('aerosol.ref','w')
-        f.write('#aerosol.ref\n')
-        f.write('{:<15} {:<15}'.format(self.NP, self.NDUST))
-        for i in range(self.NP):
-            f.write('\n{:<15.3f} '.format(self.H[i]*1e-3))
-            if self.NDUST >= 1:
-                for j in range(self.NDUST):
-                    f.write('{:<15.3E} '.format(self.DUST[i][j]))    #particles per gram of atm
-            else:
-                f.write('{:<15.3E}'.format(self.DUST[i]))
-        f.close()
+        with open('aerosol.ref', 'w') as f:
+            f.write('#aerosol.ref\n')
+            f.write(f'{self.NP:<15} {self.NDUST:<15}\n')
+            
+            for i in range(self.NP):
+                f.write(f'{self.H[i]*1E-3:< 15.8E}')
+                
+                if self.NDUST == 0:
+                    f.write(f'{self.DUST[i]:< 15.8E}')
+                else:
+                    for j in range(self.NDUST):
+                        f.write(f' {self.DUST[i,j]:< 15.8E}')
+                f.write('\n')
 
     ##################################################################################
 
