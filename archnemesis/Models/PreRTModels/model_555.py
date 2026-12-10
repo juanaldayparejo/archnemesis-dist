@@ -79,7 +79,7 @@ class Model555(PreRTModelBase):
 
         _lgr.info(f'Calculating model 555 with radius_correction={radius_correction} km')
 
-        Atmosphere.PLANET_RADIUS = Atmosphere.PLANET_RADIUS + radius_correction*1.0e3
+        Atmosphere.PLANET.RADIUS = Atmosphere.PLANET.RADIUS + radius_correction*1.0e3
         Atmosphere.calc_grav()
 
         return Atmosphere

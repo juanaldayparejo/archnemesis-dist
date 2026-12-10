@@ -78,7 +78,7 @@ class Model556(PreRTModelBase):
         """
     
         _lgr.info(f'Calculating model 556 with radius_scaling_factor={radius_scaling_factor}')
-        Atmosphere.PLANET_RADIUS = Atmosphere.PLANET_RADIUS * radius_scaling_factor
+        Atmosphere.PLANET.RADIUS = Atmosphere.PLANET.RADIUS * radius_scaling_factor
         Atmosphere.calc_grav()
 
         return Atmosphere
