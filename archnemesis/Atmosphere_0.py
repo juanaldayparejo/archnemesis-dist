@@ -890,8 +890,8 @@ class Atmosphere_0(DumpStrMixin):
     
     def calc_dust_specific_density_si(
             self,
-            dust_number_density : np.ndarray, # [NP] (N_dust_particles / m^{3}) of atmosphere
-    ) -> np.ndarray: # [NP] (N_dust_particles / kg) of atmosphere
+            dust_number_density : np.ndarray, # [NP, NDUST] (N_dust_particles / m^{3}) of atmosphere
+    ) -> np.ndarray: # [NP, NDUST] (N_dust_particles / kg) of atmosphere
         """
             Calculate the specific gravity (number of dust particles per kg) of the atmosphere.
             
@@ -926,8 +926,8 @@ class Atmosphere_0(DumpStrMixin):
     
     def calc_dust_number_density_si(
             self, 
-            dust_specific_gravity : np.ndarray # [NP] (N_dust_particles / kg) of atmosphere
-    ) -> np.ndarray: # [NP] (N_dust_particles / m^{3}) of atmosphere
+            dust_specific_gravity : np.ndarray # [NP, NDUST] (N_dust_particles / kg) of atmosphere
+    ) -> np.ndarray: # [NP, NDUST] (N_dust_particles / m^{3}) of atmosphere
         """
             Calculate the specific gravity (particles per kg) of the atmosphere.
             

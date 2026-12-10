@@ -37,7 +37,10 @@ class Model110(PreRTModelBase):
         In this parametersiation, we include the Haus cloud model as it is, but we allow the altitude of the cloud
         to vary according to the inputs.
 
-        The units of the aerosol density are in m-3, so the extinction coefficients must not be normalised.
+        The calculation is performed in number density units, but the internal archNEMESIS values are in specific density,
+        therefore need to remember to convert back and forth. 
+        
+        QUESTION: Should the extinction coefficients be normalised?
     """
     id : int = 110
 
@@ -82,7 +85,10 @@ class Model110(PreRTModelBase):
                 In this parametersiation, we include the Haus cloud model as it is, but we allow the altitude of the cloud
                 to vary according to the inputs.
 
-                The units of the aerosol density are in m-3, so the extinction coefficients must not be normalised.
+                The calculation is performed in number density units, but the internal archNEMESIS values are in specific density,
+                therefore need to remember to convert back and forth. 
+                
+                QUESTION: Should the extinction coefficients be normalised?
 
 
             INPUTS :
@@ -206,13 +212,13 @@ class Model110(PreRTModelBase):
 
         new_dust = np.zeros((atm.NP,atm.NDUST))
 
-        new_dust[:,:] = atm.DUST[:,:]
+        new_dust[:,:] = atm.calc_dust_number_density_si(atm.DUST[:,:])
         new_dust[:,idust0] = n1[:] * 1.0e6 #Converting from cm-3 to m-3
         new_dust[:,idust0+1] = n2[:] * 1.0e6
         new_dust[:,idust0+2] = n2p[:] * 1.0e6
         new_dust[:,idust0+3] = n3[:] * 1.0e6
 
-        atm.edit_DUST(new_dust)
+        atm.edit_DUST(atm.calc_dust_specific_density_si(new_dust))
 
         return atm
 

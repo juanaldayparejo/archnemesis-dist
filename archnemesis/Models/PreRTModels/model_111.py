@@ -37,8 +37,12 @@ class Model111(PreRTModelBase):
         altitude of the cloud.
 
         In this model, the cloud is made of a mixture of H2SO2+H2O droplets, with four different modes, and we allow the 
-        variation of the cloud altitude. The units of the aerosol density are in m-3, so the extinction coefficients must 
-        not be normalised.
+        variation of the cloud altitude. 
+        
+        The calculation is performed in number density units, but the internal archNEMESIS values are in specific density,
+        therefore need to remember to convert back and forth. 
+        
+        QUESTION: Should the extinction coefficients be normalised?
 
         In the case of the SO2 profile, it is tightly linked to the altitude of the cloud, as the mixing ratio
         of these species greatly decreases within the cloud due to condensation and photolysis. This molecule is
@@ -91,8 +95,12 @@ class Model111(PreRTModelBase):
                 altitude of the cloud.
 
                 In this model, the cloud is made of a mixture of H2SO2+H2O droplets, with four different modes, and we allow the 
-                variation of the cloud altitude. The units of the aerosol density are in m-3, so the extinction coefficients must 
-                not be normalised.
+                variation of the cloud altitude. 
+                
+                The calculation is performed in number density units, but the internal archNEMESIS values are in specific density,
+                therefore need to remember to convert back and forth. 
+                
+                QUESTION: Should the extinction coefficients be normalised?
 
                 In the case of the SO2 profile, it is tightly linked to the altitude of the cloud, as the mixing ratio
                 of these species greatly decreases within the cloud due to condensation and photolysis. This molecule is
@@ -229,13 +237,13 @@ class Model111(PreRTModelBase):
 
         new_dust = np.zeros((atm.NP,atm.NDUST))
 
-        new_dust[:,:] = atm.DUST[:,:]
+        new_dust[:,:] = atm.calc_dust_number_density_si(atm.DUST[:,:])
         new_dust[:,idust0] = n1[:] * 1.0e6 #Converting from cm-3 to m-3
         new_dust[:,idust0+1] = n2[:] * 1.0e6
         new_dust[:,idust0+2] = n2p[:] * 1.0e6
         new_dust[:,idust0+3] = n3[:] * 1.0e6
 
-        atm.edit_DUST(new_dust)
+        atm.edit_DUST(atm.calc_dust_specific_density_si(new_dust))
 
 
         #SO2 vmr profile
