@@ -11,3 +11,4 @@ class SpectraUnitEnum(IntEnum):
     Atmospheric_transmission = 4 # Atmospheric transmission multiplied by solar flux
     Normalised_radiance = 5 # Normalised radiance to a given wavelength (VNORM)
     Integrated_radiance = 6 # Integrated radiance over filter function - W cm-2 sr-1 if ISPACE=0 ---- W cm-2 sr-1 if ISPACE=1
+    I_over_F = 7 # I/F - Dimensionless

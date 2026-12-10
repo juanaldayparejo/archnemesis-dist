@@ -4884,6 +4884,23 @@ class ForwardModel_0:
         else:
             raise NotImplementedError(f'error in CIRSrad :: Calculation type "{IMODM}" not included in CIRSrad')
 
+
+        # Convert spectral radiance and its gradients to I/F.
+        if self.MeasurementX.IFORM == SpectraUnitEnum.I_over_F:
+            self.StellarX.calc_solar_flux()
+            interpolate_solar_flux = scipy.interpolate.interp1d(
+                self.StellarX.WAVE, self.StellarX.SOLFLUX
+            )
+            solar_flux = interpolate_solar_flux(self.SpectroscopyX.WAVE)
+            radiance_to_iof = np.pi / solar_flux
+
+            # (NWAVE, 1, 1) broadcasts over g-ordinates and paths.
+            SPECOUT *= radiance_to_iof[:, None, None]
+
+            if return_grad:
+                dTSURF *= radiance_to_iof[:, None, None]
+                dSPECOUT *= radiance_to_iof[:, None, None, None, None]
+
         #Now integrate over g-ordinates
         SPECOUT = np.tensordot(SPECOUT, self.SpectroscopyX.DELG, axes=([1],[0])) #NWAVE,NPATH
 
