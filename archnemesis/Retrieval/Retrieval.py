@@ -344,7 +344,7 @@ class Retrieval(DumpStrMixin):
 			Creates a retrieval instance from the specified file
 		"""	
 		dirname = os.path.dirname(runname_path)
-		runname = runname_path.rsplit(os.sep, maxsplit=1)[1]
+		runname = runname_path.rsplit(os.sep, maxsplit=1)[-1]
 		
 		hdf5_ext = '.h5'
 		legacy_ext = '.inp'
@@ -1021,7 +1021,7 @@ class Retrieval(DumpStrMixin):
 				NCores = n_cores
 			)
 			
-			with redirect_file_access.using(*self._path_redirects):
+			with self.context():
 				self._cached_forward_model_instance.init_for_geometry_and_averaging_point(IGEOM, IAV)
 		
 		return self._cached_forward_model_instance
@@ -1752,6 +1752,8 @@ class Retrieval(DumpStrMixin):
 		"""
 		dt_start = dt.datetime.now()
 		
+		self.Atmosphere.assess()
+		
 		if restart:
 			# Reset the current state vector to the apriori state vector
 			self.Variables.XN[...] = self.Variables.XA
@@ -1816,8 +1818,10 @@ class Retrieval(DumpStrMixin):
 		self._get_forward_model_instance(n_cores=n_cores, new=True)
 		self.run_forward_model()
 		
+		
 		# Only the self.Atmosphere component has profiles, so update that one
 		#self.Atmosphere = forward_model_instance.AtmosphereX
+		
 		
 		# Update the Retrieval with computed values
 		#self.Layer = forward_model_instance.LayerX
@@ -1841,10 +1845,11 @@ class Retrieval(DumpStrMixin):
 			n_cores : None | int = None,
 			n_live_points : int = 400,
 			retrieval_result_dir : str = 'chains', # NOTE: NestedSampling_0 requires this value ends in a path separator, we add that when we pass it to the class so we don't need to ensure that is the case here.
+			mpi_start : bool = True,
+			in_mpi_thread : bool = False, # Switch this to `True` when inside `mpiexec`
 			restart : bool = False,
 			do_plot : bool = True,
-			start_mpi : bool = True,
-			in_mpi_thread : bool = False, # Switch this to `True` when inside `mpiexec`
+			do_write : bool = True,
 	) -> Self:
 		"""
 			Run a nested sampling retrieval.
@@ -1874,7 +1879,7 @@ class Retrieval(DumpStrMixin):
 			
 			
 		
-		if start_mpi:
+		if mpi_start:
 			# When using MPI, want to:
 			# 1) Run this exact retrieval using `mpiexec`
 			# 2) Wait for the MPI retrievals to complete
@@ -1883,7 +1888,7 @@ class Retrieval(DumpStrMixin):
 			# 5) Plot the result if desirable.
 			#
 			# NOTE: (3), (4), (5), need to happen when run without MPI. Therefore can arrange operations to do MPI specific things, then non-MPI stuff.
-			# NOTE: Have to ensure that `restart`, `do_plot` and `start_mpi` are all `False` for the individual MPI threads as we do not want
+			# NOTE: Have to ensure that `restart`, `do_plot` and `mpi_start` are all `False` for the individual MPI threads as we do not want
 			#       each MPI thread to start its own MPI threads (that would be a thread bomb).
 			
 			mpi_ns_start_dt = dt.datetime.now()
@@ -1906,7 +1911,7 @@ class Retrieval(DumpStrMixin):
 								f"retrieval_result_dir='{retrieval_result_dir}',",
 								"restart=False,",
 								"do_plot=False,",
-								"start_mpi=False,",
+								"mpi_start=False,",
 								"in_mpi_thread=True,",
 						")",
 					]),
@@ -1934,17 +1939,16 @@ class Retrieval(DumpStrMixin):
 		# if `mpi_start` is True, then the MPI processes have completed so we are just loading the computed results
 		# if we are in an MPI thread, then we need to run the nested sampling code and `pymultinest` handles the correct way to do that inside an MPI thread
 		# if we are running unparallelised, then we need to run the nested sampling code for that case too
-		
-		self.RetrievalEngine = ans.NestedSampling_0.create_from(
-			self.Variables,
-			self.Measurement,
-			self._get_forward_model_instance(n_cores = n_cores, new=restart),
-			n_live_points = n_live_points,
-			NS_prefix = (retrieval_result_dir if retrieval_result_dir.endswith(os.sep) else (retrieval_result_dir+os.sep)),
-			**self._forward_model_optimisation_flags.asdict()
-		)
-		
 		with self.context():
+			self.RetrievalEngine = ans.NestedSampling_0.create_from(
+				self.Variables,
+				self.Measurement,
+				self._get_forward_model_instance(n_cores = n_cores, new=restart),
+				n_live_points = n_live_points,
+				NS_prefix = (retrieval_result_dir if retrieval_result_dir.endswith(os.sep) else (retrieval_result_dir+os.sep)),
+				**self._forward_model_optimisation_flags.asdict()
+			)
+			
 			self.RetrievalEngine.run()
 		
 		if not in_mpi_thread:
@@ -1961,6 +1965,8 @@ class Retrieval(DumpStrMixin):
 		# Do not plot anything when inside an MPI thread.
 		if do_plot:
 			self.plot(plot_name_suffix = "_nested_sampling")
+		if do_write:
+			self.write()
 		
 		return self
 	
