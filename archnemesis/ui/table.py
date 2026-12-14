@@ -301,7 +301,7 @@ class Table:
 		elif isinstance(data, np.recarray):
 			if col_names is None:
 				self._all_col_names = tuple(data.dtype.names)
-			self.data = data[*self._all_col_names]
+			self.data = data[self._all_col_names] # cannot use * to unpack tuples to indices in 3.10
 		
 		elif isinstance(data, np.ndarray):
 			dtype_names = data.dtype.names

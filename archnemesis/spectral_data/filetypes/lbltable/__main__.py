@@ -210,10 +210,7 @@ def plot(
 		
 		_lgr.debug(f'{opac_selector=}')
 		
-		opacity_grid[...] = (lbl_table_data.opacities[
-			*opac_selector,
-			temp_idx
-		]).T
+		opacity_grid[...] = (lbl_table_data.opacities[opac_selector +(temp_idx,)]).T # cannot use * to unpack tuples to indices in 3.10
 		
 		# TESTING
 		#opacity_grid[5:10,100:200] = 0
