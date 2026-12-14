@@ -31,7 +31,8 @@ class BasePlotter:
 		self._before_plot()
 		
 		try:
-			result = (self.plot_name, *self._plot_impl(*args, **kwargs))
+			with self.retrieval.context():
+				result = (self.plot_name, *self._plot_impl(*args, **kwargs))
 		except Exception as e:
 			_lgr.error(f'Something went wrong when plotting "{self.plot_name}". Error: {e}')
 			result = (self.plot_name, None, tuple())

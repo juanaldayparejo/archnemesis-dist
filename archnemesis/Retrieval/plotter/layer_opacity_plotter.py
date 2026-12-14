@@ -19,7 +19,7 @@ from .base_plotter import BasePlotter
 
 import archnemesis.cfg.logs as logging
 _lgr = logging.getLogger(__name__)
-_lgr.setLevel(logging.INFO)
+_lgr.setLevel(logging.DEBUG)
 
 
 
@@ -35,7 +35,7 @@ class LayerOpacityPlotter(BasePlotter):
 			_lgr.debug('Calculating layer opacity...')
 			self.retrieval.calculate_layer_opacity()
 	
-	def _plot_impl(self):
+	def _plot_impl(self) -> tuple[mpl.figure.Figure, tuple[np.ndarray[mpl.axes.Axes]]]:
 		return self.__class__.plot_fn(self.retrieval.Layer, self.retrieval.Spectroscopy, self.retrieval.Measurement)
 
 	@classmethod

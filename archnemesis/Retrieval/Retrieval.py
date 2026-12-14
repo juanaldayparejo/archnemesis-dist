@@ -1170,19 +1170,22 @@ class Retrieval(DumpStrMixin):
 								continue
 							case "write_inp":
 								_lgr.debug(f'Calling "{component_writer.__name__}"')
-								component_writer(
-									self.runname,
-									self.Measurement.ISPACE,
-									self.Scatter.ISCAT,
-									self.Spectroscopy.ILBL,
-									self.Measurement.WOFF,
-									self.RetrievalEngine.NITER,
-									self.RetrievalEngine.PHILIMIT,
-									1, # NSPEC, this seems to be unused
-									1, # IOFF, this seems to be unused
-									self.RetrievalEngine.LIN,
-									-1, # IFORM, some sort of formatting number, -1 is default
-								)
+								if isinstance(self.RetrievalEngine, ans.OptimalEstimation_0):
+									component_writer(
+										self.runname,
+										self.Measurement.ISPACE,
+										self.Scatter.ISCAT,
+										self.Spectroscopy.ILBL,
+										self.Measurement.WOFF,
+										self.RetrievalEngine.NITER,
+										self.RetrievalEngine.PHILIMIT,
+										1, # NSPEC, this seems to be unused
+										1, # IOFF, this seems to be unused
+										self.RetrievalEngine.LIN,
+										-1, # IFORM, some sort of formatting number, -1 is default
+									)
+								else:
+									_lgr.info(f'Will not write {self.runname}.inp file as retrieval engine is not optimal estimation.')
 							case "write_fcloud":
 								_lgr.debug(f'Calling "{component_writer.__name__}"')
 								component_writer(
@@ -1252,7 +1255,9 @@ class Retrieval(DumpStrMixin):
 				raise NotImplementedError(f'Writing to the file type "{filetype}" is not implemented yet.')
 
 	def get_forward_modelling_error(self) -> np.ndarray:
-		assert isinstance(self.RetrievalEngine, ans.OptimalEstimation_0), "Can only get forward modelling error for OptimalEsimation retrievals"
+		if not isinstance(self.RetrievalEngine, ans.OptimalEstimation_0):
+			_lgr.warn("Can only get forward modelling error for OptimalEsimation retrievals, returning zeros...")
+			return np.zeros((self.Measurement.Y.shape[0], self.Measurement.Y.shape[0]), dtype=float)
 		fme = self.RetrievalEngine.KK @ self.Variables.SX @ self.RetrievalEngine.KK.T
 		_lgr.info(f'{fme.shape=}')
 		return fme

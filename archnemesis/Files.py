@@ -1930,20 +1930,18 @@ def write_fcloud(npro,naero,height,frac,icloud, MakePlot=False):
         
     """
 
-    f = open('fcloud.ref','w')
+    with open('fcloud.ref','w') as f:
 
-    f.write('%i \t %i \n' % (npro,naero))
-    
-    for i in range(npro):
-    
-        f.write(f'{height[i]:7.6f}\t{frac[i]:7.3f}')
+        f.write(f'{npro} \t {naero} \n')
         
-        for j in range(naero):
-            f.write(f'\t{icloud[i,j]:d}')
+        for i in range(npro):
         
-        f.write('\n')
-
-    f.close()
+            f.write(f'{height[i]:7.6f}\t{frac[i]:7.3f}')
+            
+            for j in range(naero):
+                f.write(f'\t{icloud[i,j]:d}')
+            
+            f.write('\n')
 
 
 

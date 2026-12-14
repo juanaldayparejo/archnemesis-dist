@@ -31,6 +31,7 @@ from matplotlib.lines import Line2D
 import archnemesis as ans
 import archnemesis.Files
 from archnemesis.ForwardModel_0 import ForwardModel_0
+from archnemesis.helpers.text_fmt_helper import format_measurement
 
 from archnemesis.enum import NestedSamplingPriorDistributionEnum
 
@@ -569,12 +570,16 @@ def coreretNS_impl(NestedSampling : NestedSampling_0) -> NestedSampling_0:
 
     #Print parameters
     if rank == 0:
+        logZ = NestedSampling.result['logZ']
+        logZerr = NestedSampling.result['logZerr']
+        samples = NestedSampling.result['samples']
         _lgr.info('')
-        _lgr.info('Evidence: %(logZ).1f +- %(logZerr).1f' % NestedSampling.result)
+        _lgr.info(f'Evidence: {logZ:1f} +- {logZerr:1f}')
         _lgr.info('')
         _lgr.info('Parameter values:')
-        for name, col in zip(NestedSampling.sv_variable_param_names, NestedSampling.result['samples'].transpose()):
-            _lgr.info('%15s : %.3f +- %.3f' % (name, col.mean(), col.std()))
+        for name, col in zip(NestedSampling.sv_variable_param_names, samples.transpose()):
+            _lgr.info(f'    {name: <32} : {format_measurement(col.mean(), col.std())}')
+            #_lgr.info(f'    {name: <32} : {col.mean():+3f} +- {col.std():.3f}')
     
     comm.barrier() # Wait for all MPI threads to get here before continuing.
     
