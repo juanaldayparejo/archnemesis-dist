@@ -18,3 +18,14 @@ class LblTableState:
 	npress : int = 0
 	ntemp : int = 0
 	fortran_record_byte_size : int  = 4
+	
+	@property
+	def filename(self):
+		if self.fptr is None:
+			return None
+		elif isinstance(self.fptr, IOBase):
+			return self.fptr.name
+		elif isinstance(self.fptr, h5py.File):
+			return self.fptr.filename
+		else:
+			raise RuntimeError('Unknown file object type for LblTableState.file')

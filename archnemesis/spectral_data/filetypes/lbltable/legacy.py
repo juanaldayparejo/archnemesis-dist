@@ -15,7 +15,9 @@ from archnemesis.helpers.wave_helper import waves_as_unit
 from .data import LblTableData
 from .state import LblTableState
 
-
+import archnemesis.cfg.logs as logging
+_lgr = logging.getLogger(__name__)
+_lgr.setLevel(logging.WARN)
 
 BINARY_K_ABS_PACK_INTO_FLOAT_FACTOR : float = 1.0E20
 
@@ -170,11 +172,11 @@ class LblLegacyReader(LblLegacyBase):
 		
 	
 	def _read_pressures(self) -> np.ndarray:
-		self._state.fptr.seek(self.get_pressures_offset_bytes())
+		self._state.fptr.seek(self.get_pressures_offset_bytes(), 0)
 		return np.frombuffer(self._state.fptr.read(self.get_pressures_size_bytes()), dtype=self.get_store_float_type(), count=-1, offset=0).astype(self.get_return_float_type())
 	
 	def _read_temperatures(self) -> np.ndarray:
-		self._state.fptr.seek(self.get_temperatures_offset_bytes())
+		self._state.fptr.seek(self.get_temperatures_offset_bytes(), 0)
 		if self._state.data_format == LblTableDataFormatEnum.T_P_GRID:
 			return np.frombuffer(self._state.fptr.read(self.get_temperatures_size_bytes()), dtype=self.get_store_float_type(), count=-1, offset=0).astype(self.get_return_float_type())
 		elif self._state.data_format == LblTableDataFormatEnum.T_PROFILES_AT_P:
@@ -183,11 +185,25 @@ class LblLegacyReader(LblLegacyBase):
 			raise AttributeError(f'Cannot get read temperature for UNDEFINED data format {self._state.data_format}')
 	
 	def _read_opacities(self) -> np.ndarray:
-		self._state.fptr.seek(self.get_opacities_offset_bytes())
-		return (
+		"""
+		There is a weird skip in some files where 12 bytes are not used, I do not know why.
+		They seem to always be zeros so I will check for that and skip if required.
+		"""
+		self._state.fptr.seek(self.get_opacities_offset_bytes(), 0)
+		check = np.frombuffer(self._state.fptr.read(12), dtype=np.uint32, count=3, offset=0)
+		if np.all(check==0):
+			_lgr.warn(f'Found zeros in skip position when When reading "{self._state.filename}", skipping ahead')
+		else:
+			self._state.fptr.seek(self.get_opacities_offset_bytes(), 0)
+		
+		raw = (
 			np.frombuffer(self._state.fptr.read(self.get_opacities_size_bytes()), dtype=self.get_store_float_type(), count=-1, offset=0).astype(self.get_return_float_type()) / BINARY_K_ABS_PACK_INTO_FLOAT_FACTOR
-		).reshape(self._state.nwave, self._state.npress, abs(self._state.ntemp), order='C')
-
+		).reshape(-1, self._state.npress, abs(self._state.ntemp), order='C')
+		out = np.zeros((self._state.nwave, self._state.npress, abs(self._state.ntemp)), dtype=self.get_return_float_type())
+		out[:raw.shape[0],...] = raw
+		return out
+	
+	
 	def read_header(
 			self,
 			wave_unit : WaveUnitEnum = WaveUnitEnum.Wavenumber_cm,
