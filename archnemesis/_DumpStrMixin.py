@@ -1,12 +1,12 @@
 
 import inspect
-from typing import Generator, Any
+from typing import Iterator, Any
 
 import numpy as np
 
 class DumpStrMixin:
 
-    def _iter_pub_attrs_and_properties(self) -> Generator[tuple[str, Any]]:
+    def _iter_pub_attrs_and_properties(self) -> Iterator[tuple[str, Any]]:
         for attr_name in dir(self):
             if attr_name.startswith('_'):
                 continue
@@ -30,7 +30,7 @@ class DumpStrMixin:
         return f'{self.__class__.__name__}(' + ', '.join(f'{k}={v}' for k,v in self._iter_pub_attrs_and_properties()) + ')'
     
     
-    def _gen_attr_dumps(self, indent_level=0, indent='    ', width=140) -> Generator[str]:
+    def _gen_attr_dumps(self, indent_level=0, indent='    ', width=140) -> Iterator[str]:
         w1 = width - len((indent_level+1)*indent)
         break_strs = (':', ',', '(', '[', '{', ')', ']', '}', ' ', '\t', ) # these are checked in order from left to right
         
