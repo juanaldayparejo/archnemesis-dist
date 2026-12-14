@@ -59,7 +59,7 @@ def test_lbl_calculation():
             include_pressure_shift = False
     )
     
-    atol = np.quantile(expected, 0.25) * 1E-0 # Numpy default value is 1E-8 which is too large for small values
+    atol = np.quantile(expected, 0.25) * 1E-1 # Numpy default value is 1E-8 which is too large for small values
     rtol = 0.4
     
     if True: # Extra diagnostics. To use, just set `if False:` to `if True:`
