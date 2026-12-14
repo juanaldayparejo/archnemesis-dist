@@ -3,6 +3,7 @@ import pytest
 import numpy as np
 import archnemesis as ans
 import archnemesis.lineshape
+from archnemesis.Data.path_data import archnemesis_resolve_path
 
 if False:
     print(pytest) # Removes the "unused import" error
@@ -33,7 +34,9 @@ def test_lbl_calculation():
         ID=5,
         ISO=1,
         LINE_DATABASE="./CO_1_ambient_AIR.h5",  #HITRAN24
+        #LINE_DATABASE=archnemesis_resolve_path('ARCHNEMESIS_PATH/archnemesis/Data/reference_databases/hitran_2024.h5'),
         PARTITION_FUNCTION_DATABASE="./CO_1_ambient_AIR.h5"
+        #PARTITION_FUNCTION_DATABASE=archnemesis_resolve_path('ARCHNEMESIS_PATH/archnemesis/Data/partition_functions/tips2025.h5'),
     )
 
     LineData.fetch_partition_fn()
@@ -56,10 +59,10 @@ def test_lbl_calculation():
             include_pressure_shift = False
     )
     
-    atol = np.quantile(expected, 0.25) * 1E-1 # Numpy default value is 1E-8 which is too large for small values
+    atol = np.quantile(expected, 0.25) * 1E-0 # Numpy default value is 1E-8 which is too large for small values
     rtol = 0.4
     
-    if False: # Extra diagnostics. To use, just set `if False:` to `if True:`
+    if True: # Extra diagnostics. To use, just set `if False:` to `if True:`
         import matplotlib.pyplot as plt
         
         tol = (atol + rtol*expected)

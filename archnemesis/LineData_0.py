@@ -851,11 +851,15 @@ class LineSetSpecData:
         use_cache : bool = True,
         refresh_cache = False,
     ) -> np.ndarray:
+        _lgr.warn(f'{t_calc=} {self.t_ref=}')
         if out is None:
             out = np.zeros_like(wn_grid, dtype=float)
         
         if self.is_null_data or not self.has_data: # Skip all calculation if no data present
             return out
+            
+        if t_calc < 0:
+            raise RuntimeError('lineSetSpecData::add_monochromatic_absorption t_calc must be greater than zero')
         
         q_ratio = partition_function(self.t_ref) / partition_function(t_calc)
         
@@ -1358,6 +1362,7 @@ class PseudoContSpecData:
             # things to the left of 0th bin. However, we must then subtract 1 from the index.
             ls_idxs = np.digitize(line_set_data.NU, bin_edges, right=False) - 1
             ls_mask = (line_strength <= s_max) & (ls_idxs > 0) & (ls_idxs < (self._data.shape[1]))
+            _lgr.info(f'Moving {np.count_nonzero(ls_mask)} lines into pseudo-continuum')
         
             for i in np.flatnonzero(ls_mask):
                 self.LINE_STRENGTH_SUM[ls_idxs[i]] += line_strength[i]
@@ -1411,6 +1416,9 @@ class PseudoContSpecData:
         
         if not self.has_data or self.is_null_data: # Skip all calculation if no data present or null data
             return out
+            
+        if t_calc < 0:
+            raise RuntimeError('PseudoContSpecData::add_monochromatic_absorption t_calc must be greater than zero')
         
         
         if use_cache:
@@ -2491,6 +2499,7 @@ class LineData_0(DumpStrMixin):
             use_cache : bool = True,
     ) -> np.ndarray:
         
+        assert t_calc > 0, "t_calc must be greater than zero"
         
         # Create default arrays
         if out is None:
