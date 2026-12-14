@@ -1941,7 +1941,7 @@ class Retrieval(DumpStrMixin):
 				raise RuntimeError('Something went wrong when starting Nested Samping retrival using MPI.') from e
 			
 			mpi_ns_end_dt = dt.datetime.now()
-			_lgr.info(f'MPI Nested Sampling retrievals finished at {mpi_ns_end_dt.isoformat(sep='T')} [{mpi_ns_end_dt-mpi_ns_start_dt} Elapsed]')
+			_lgr.info(f"MPI Nested Sampling retrievals finished at {mpi_ns_end_dt.isoformat(sep='T')} [{mpi_ns_end_dt-mpi_ns_start_dt} Elapsed]")
 		
 		
 		# If we are running via MPI or not, we now actually run the nested sampling code.
