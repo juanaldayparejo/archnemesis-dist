@@ -312,7 +312,7 @@ class Table:
 				else:
 					raise RuntimeError('When setting a table from an np.ndarray, if not a structured array must specify column names.')
 			if is_struct_arr:
-				self.data = data[*self._all_col_names]
+				self.data = data[self._all_col_names] # cannot use * to unpack tuples to indices in 3.10
 			else:
 				if col_major:
 					self.data = data[:len(self._all_col_names)].view(dtype=[(k,data.dtype) for k in self._all_col_names])
