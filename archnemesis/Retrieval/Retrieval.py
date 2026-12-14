@@ -1255,9 +1255,13 @@ class Retrieval(DumpStrMixin):
 				raise NotImplementedError(f'Writing to the file type "{filetype}" is not implemented yet.')
 
 	def get_forward_modelling_error(self) -> np.ndarray:
-		if not isinstance(self.RetrievalEngine, ans.OptimalEstimation_0):
+		if (
+			(not isinstance(self.RetrievalEngine, ans.OptimalEstimation_0))
+			or (self.RetrievalEngine.KK is None)
+		):
 			_lgr.warn("Can only get forward modelling error for OptimalEsimation retrievals, returning zeros...")
 			return np.zeros((self.Measurement.Y.shape[0], self.Measurement.Y.shape[0]), dtype=float)
+		
 		fme = self.RetrievalEngine.KK @ self.Variables.SX @ self.RetrievalEngine.KK.T
 		_lgr.info(f'{fme.shape=}')
 		return fme

@@ -3,7 +3,7 @@ import pytest
 import numpy as np
 import archnemesis as ans
 import archnemesis.lineshape
-from archnemesis.Data.path_data import archnemesis_resolve_path
+#from archnemesis.Data.path_data import archnemesis_resolve_path
 
 if False:
     print(pytest) # Removes the "unused import" error
