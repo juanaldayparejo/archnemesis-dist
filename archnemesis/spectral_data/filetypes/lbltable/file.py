@@ -125,6 +125,7 @@ class LblTableFile:
 			wave_max : float = np.inf,
 	) -> LblTableData:
 		lbl_table_data = self._reader.read(wave_unit=wave_unit)
+		print(f'{lbl_table_data=}')
 		mask = (lbl_table_data.wavenumbers >= wave_min) & (lbl_table_data.wavenumbers <= wave_max)
 		return LblTableData(
 			lbl_table_data.mol_id,
