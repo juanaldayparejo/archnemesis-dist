@@ -13,14 +13,15 @@ def test_gravity():
     '''
     
     #Declaring class
-    Atmosphere = ans.Atmosphere_0()
-    Atmosphere.IPLANET = PlanetEnum.Earth   #Earth - The test can fail if the parameters for Earth in the dictionary are changed
+    Atmosphere = ans.Atmosphere_0(IPLANET = PlanetEnum.Earth)
     Atmosphere.NP = 3
     Atmosphere.H = np.linspace(0.,30000.,Atmosphere.NP)
     Atmosphere.LATITUDE=0.
     Atmosphere.calc_grav()
     
     expected = np.array([9.78027361, 9.7341945, 9.68843803])
+    print(f'{expected=}')
+    print(f'{Atmosphere.GRAV=}')
     # Use a NumPy comparison for arrays
     assert np.allclose(Atmosphere.GRAV, expected, atol=1e-6)
  
@@ -47,6 +48,8 @@ def test_molwt():
     Atmosphere.calc_molwt()
     
     expected = np.array([0.0386093, 0.02981164])
+    print(f'{expected=}')
+    print(f'{Atmosphere.MOLWT=}')
     # Use a NumPy comparison for arrays
     assert np.allclose(Atmosphere.MOLWT, expected, atol=1e-6)
     
@@ -56,9 +59,8 @@ def test_hydrostath():
     Test calculation of hydrostatic calculations
     '''
     
-    Atmosphere = ans.Atmosphere_0()
+    Atmosphere = ans.Atmosphere_0(IPLANET = PlanetEnum.Earth)
 
-    Atmosphere.IPLANET = PlanetEnum.Earth
     Atmosphere.AMFORM = AtmosphericProfileFormatEnum.CALC_MOLECULAR_WEIGHT_DO_NOT_SCALE_VMR
     Atmosphere.NP = 3
     Atmosphere.NVMR = 8
@@ -81,12 +83,14 @@ def test_hydrostath():
     #Making some calculations
     Atmosphere.calc_grav()
     Atmosphere.calc_molwt()
-    
+    print(f'BEFORE: {Atmosphere.H=}')
     Atmosphere.adjust_hydrostatH()
     
     #expected_h = np.array([0.0, 2950.78396658, 7487.94634149])
     expected_h = np.array([0., 2952.3915689 , 7492.07898138]) # Updated ans.constants.k_boltzmann to new value, so had to update these values
-
+    print(f'{expected_h=}')
+    print(f'{Atmosphere.H=}')
+    
     assert np.allclose(Atmosphere.H, expected_h, atol=1e-6)
     
     

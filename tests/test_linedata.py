@@ -74,7 +74,7 @@ def test_lbl_calculation():
         plt.plot(Spectroscopy.WAVE, expected, alpha=0.6, color='tab:blue', ls='--', label='expected')
         plt.plot(Spectroscopy.WAVE, k, alpha=0.6, color='tab:orange', ls=':', label='calculated {k}')
         plt.legend()
-        plt.title('Calculated Absorption Coefficient {k} and Expected Absorption Coeffiient {expected}')
+        plt.title('Calculated Absorption Coefficient {k} and Expected Absorption Coefficient {expected}')
         plt.xlabel('Wavenumber (cm^{-1})')
         plt.ylabel('LOG Absorption Coefficient (1 / [molec cm^{-2}])')
         plt.yscale('log')

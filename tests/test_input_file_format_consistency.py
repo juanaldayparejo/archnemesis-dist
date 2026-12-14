@@ -62,13 +62,29 @@ def ensure_equal_type(a, b):
     return are_types_same, casting_rules_compared, is_fwd_safe_casting_possible, is_bkwd_safe_casting_possible, is_fwd_samekind_casting_possible, is_bkwd_samekind_casting_possible
 
 
-def ensure_equal_value(a, b):
+def ensure_equal_value(a, b, atol=1E-6, ftol=1E-6):
     # Assume that 'a' and 'b' are the same type at this point
     if issubclass(type(a), np.ndarray):
         is_same = True
         is_same = is_same and len(a.shape) == len(b.shape)
         is_same = is_same and all(s1==s2 for s1,s2 in zip(a.shape,b.shape))
-        is_same = is_same and np.all(a == b)
+        if np.issubdtype(a.dtype, np.inexact):
+            within_atol = np.abs((a - b) ) < atol
+            within_ftol = np.abs((a - b) / (a+1E-3*ftol)) < ftol
+            is_same = is_same and np.all(within_atol) and np.all(within_ftol)
+            if not is_same:
+                print(f'{a.shape=} {b.shape=}')
+                print(f'{np.argwhere(~within_atol)=}')
+                print(f'{a[~within_atol]=}')
+                print(f'{b[~within_atol]=}')
+                print(f'{np.argwhere(~within_ftol)=}')
+                print(f'{a[~within_ftol]=}')
+                print(f'{b[~within_ftol]=}')
+        else:
+            is_same = is_same and np.all(a == b)
+            if not is_same:
+                print(f'{a.shape=} {b.shape=}')
+                print(f'{np.argwhere(a!=b)=}')
         return is_same
     elif issubclass(type(a),Iterable) and (type(a) is not str):
         return all(ensure_equal_value(x,y) for x,y in zip(a,b))

@@ -1020,8 +1020,8 @@ class Atmosphere_0(DumpStrMixin):
         """
         #Reading data and calculating some parameters
         (Rr, slatc, clatc) = self.calc_radius()
-        r = self.RADIUS * 1E2 # radius in cm
-                
+        r = ((self.PLANET.RADIUS*1E3+self.H) * 1E2)/Rr    #Radial distance of each altitude point to centre of planet (cm) [(NP) or (NP,NLOCATIONS)]
+        
         xgm = self.PLANET.MASS * const.G * 1E6 # mass (kg)  G (m^{3}.kg^{-1}.s^{-2}) convert to CGS units
         xomega = 2.*np.pi / (self.PLANET.ROTATION*24.*3600.)
         Jcoeff = self.PLANET.J
@@ -1196,7 +1196,7 @@ class Atmosphere_0(DumpStrMixin):
                 #Calculate the scale height
                 scale = const.R * self.T / (self.MOLWT * self.GRAV)   #scale height (m)
                 self.HYDROSTAT_PASSES.append((self.H.copy(), self.GRAV.copy()))
-
+                
                 if ((ialt>0) & (ialt<self.NP-1)):
                     h[ialt] = 0.0
 
@@ -1214,7 +1214,6 @@ class Atmosphere_0(DumpStrMixin):
                 xdepth = 100.*abs((atdepth1-atdepth)/atdepth)
 
                 self.H = h[:]
-
                 #Re-Calculate the gravity at each altitude level
                 self.calc_grav()
                 
