@@ -90,6 +90,7 @@ class Measurement_0(DumpStrMixin):
                 (4) Atmospheric transmission multiplied by solar flux
                 (5) Normalised radiance to a given wavelength (VNORM)
                 (6) Integrated radiance over filter function - W cm-2 sr-1 if ISPACE=0 ---- W cm-2 sr-1 if ISPACE=1
+                (7) I/F - Dimensionless
         LATITUDE : float
             Planetocentric latitude at centre of the field of view
         LONGITUDE : float
@@ -350,8 +351,8 @@ class Measurement_0(DumpStrMixin):
         assert self.NGEOM > 0, 'NGEOM must be >0'
         
         assert isinstance(self.IFORM, (int, np.integer, SpectraUnitEnum)), 'IFORM must be int'
-        assert self.IFORM >= SpectraUnitEnum.Radiance, 'IFORM must be >=0 and <=6'
-        assert self.IFORM <= SpectraUnitEnum.Integrated_radiance, 'IFORM must be >=0 and <=6'
+        assert self.IFORM >= SpectraUnitEnum.Radiance, 'IFORM must be >=0 and <=7'
+        assert self.IFORM <= SpectraUnitEnum.Integrated_radiance, 'IFORM must be >=0 and <=7'
             
         if self.IFORM == SpectraUnitEnum.Normalised_radiance:
             assert isinstance(self.VNORM, float), 'VNORM must be float if IFORM=5'
@@ -609,6 +610,8 @@ class Measurement_0(DumpStrMixin):
                     lunit = 'Spectra normalised to VNORM'
                 elif self.IFORM==SpectraUnitEnum.Integrated_radiance:
                     lunit = 'Integrated radiance over filter function / W cm-2 sr-1'
+                elif self.IFORM==SpectraUnitEnum.I_over_F:
+                    lunit = 'I/F / Dimensionless'
 
             elif self.ISPACE==WaveUnitEnum.Wavelength_um:  #Wavelength space
                 if self.IFORM==SpectraUnitEnum.Radiance:
@@ -625,6 +628,8 @@ class Measurement_0(DumpStrMixin):
                     lunit = 'Spectra normalised to VNORM'
                 elif self.IFORM==SpectraUnitEnum.Integrated_radiance:
                     lunit = 'Integrated radiance over filter function / W cm-2 sr-1'
+                elif self.IFORM==SpectraUnitEnum.I_over_F:
+                    lunit = 'I/F / Dimensionless'
                     
             dset.attrs['units'] = lunit
             
@@ -3165,6 +3170,9 @@ class Measurement_0(DumpStrMixin):
                 elif self.IFORM == 5:
                     ax3.set_ylabel(r'Normalised radiance')
                     ax2.set_ylabel(r'Normalised radiance')
+                elif self.IFORM == 7:
+                    ax3.set_ylabel(r'I/F')
+                    ax2.set_ylabel(r'I/F')
             else:
                 ax3.set_xlabel(r'Wavelength ($\mu$m)')
                 if self.IFORM == 0:
@@ -3173,6 +3181,9 @@ class Measurement_0(DumpStrMixin):
                 elif self.IFORM == 5:
                     ax3.set_ylabel(r'Normalised radiance')
                     ax2.set_ylabel(r'Normalised radiance')
+                elif self.IFORM == 7:
+                    ax3.set_ylabel(r'I/F')
+                    ax2.set_ylabel(r'I/F')
                     
             ax3.grid()
 

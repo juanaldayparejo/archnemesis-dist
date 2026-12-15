@@ -163,6 +163,7 @@ def read_input_files_hdf5(runname,calc_SE=True):
 
     Layer = Layer_0(Atmosphere.RADIUS)
     Layer.read_hdf5(runname)
+    Layer.DUST_UNITS_FLAG = Atmosphere.DUST_UNITS_FLAG
 
     #Initialise Surface class and read file
     ###############################################################

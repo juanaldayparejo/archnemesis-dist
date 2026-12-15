@@ -498,7 +498,11 @@ class Atmosphere_0(DumpStrMixin):
                 # convert it from specific density (N kg^{-1}) to be stored as number density (N m^{-3})
                 dset = h5py_helper.store_data(grp, 'DUST', self.calc_dust_number_density_si(self.DUST))
                 dset.attrs['title'] = "Aerosol abundance"
-                dset.attrs['units'] = "particles m-3"
+                dset.attrs['units'] = "particles m-3, or particles per gram of atmosphere where DUST_UNITS_FLAG is -1"
+
+                if self.DUST_UNITS_FLAG is not None:
+                    dset = h5py_helper.store_data(grp, 'DUST_UNITS_FLAG', np.asarray(self.DUST_UNITS_FLAG, dtype=float))
+                    dset.attrs['title'] = "Units of each aerosol profile: -1 for particles per gram of atmosphere, 0 for particles m-3"
                 
             if self.PARAH2 is not None:
                 dset = h5py_helper.store_data(grp, 'PARAH2', self.PARAH2)
@@ -712,7 +716,8 @@ class Atmosphere_0(DumpStrMixin):
         """
         Edit the aerosol abundance profile.
         @param DUST_array: 2D or 3D array
-            Dust abundance in particles m-3. Array size must be (NP,NDUST) or (NP,NDUST,NLOCATIONS)
+            Dust abundance in the units given by DUST_UNITS_FLAG (particles m-3 by default).
+            Array size must be (NP,NDUST) or (NP,NDUST,NLOCATIONS)
         """
         array = np.array(array)
 
@@ -722,6 +727,22 @@ class Atmosphere_0(DumpStrMixin):
             assert array.shape == (self.NP,self.NDUST,self.NLOCATIONS), 'DUST should have (NP,NDUST,NLOCATIONS) elements'
         
         self.DUST = array
+
+    ##################################################################################
+
+    def set_dust_units(self, idust, per_gram):
+        """
+        Set the units of one aerosol profile.
+        @param idust: int
+            Index of the aerosol population
+        @param per_gram: bool
+            True if DUST[:,idust] is in particles per gram of atmosphere, False if it is in particles m-3
+        """
+        if self.DUST_UNITS_FLAG is None:
+            self.DUST_UNITS_FLAG = np.zeros(self.NDUST)
+        else:
+            self.DUST_UNITS_FLAG = np.array(self.DUST_UNITS_FLAG, dtype=float)
+        self.DUST_UNITS_FLAG[idust] = -1 if per_gram else 0
 
     ##################################################################################
 

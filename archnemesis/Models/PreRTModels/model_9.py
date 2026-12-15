@@ -206,6 +206,7 @@ class Model9(PreRTModelBase):
         xmap[1,:] = tau / rho * (dND/totcol - ND*dtotcol/totcol**2.)         #d/d(ln fsh)
 
         atm.DUST[0:atm.NP,atm_profile_idx] = xprof
+        atm.set_dust_units(atm_profile_idx, per_gram=True)
         atm.DUST_RENORMALISATION[atm_profile_idx] = tau   #the cloud opacity is tau
 
         return atm,xmap

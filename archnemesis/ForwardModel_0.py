@@ -3281,6 +3281,8 @@ class ForwardModel_0(DumpStrMixin):
             Layer.LAYHT = Scatter.SOL_ANG * 1.0e3
             Layer.LAYANG = 90.0
 
+        Layer.DUST_UNITS_FLAG = Atmosphere.DUST_UNITS_FLAG
+
         Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT, **self.hydrostatic_height_derivatives(Atmosphere))
 
         #Setting the flags for the Path and calculation types
@@ -3393,6 +3395,7 @@ class ForwardModel_0(DumpStrMixin):
         Layer.LAYANG = 90.0
         
         #Calculating the atmospheric layering
+        Layer.DUST_UNITS_FLAG = Atmosphere.DUST_UNITS_FLAG
         Layer.calc_layering(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
 
         #Based on the atmospheric layerinc, we calculate each required atmospheric path to model the measurements
@@ -3491,6 +3494,7 @@ class ForwardModel_0(DumpStrMixin):
         Layer.LAYANG = 90.0
 
         #Calculating the atmospheric layering
+        Layer.DUST_UNITS_FLAG = Atmosphere.DUST_UNITS_FLAG
         Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT, **self.hydrostatic_height_derivatives(Atmosphere))
 
         #Based on the atmospheric layerinc, we calculate each required atmospheric path to model the measurements
@@ -3587,6 +3591,7 @@ class ForwardModel_0(DumpStrMixin):
         Layer.LAYANG = 90.0
         
         #Calculating the atmospheric layering
+        Layer.DUST_UNITS_FLAG = Atmosphere.DUST_UNITS_FLAG
         Layer.calc_layering(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
 
         #Based on the atmospheric layerinc, we calculate each required atmospheric path to model the measurements
@@ -3686,6 +3691,7 @@ class ForwardModel_0(DumpStrMixin):
         Layer.LAYANG = 90.0
 
         #Calculating the atmospheric layering
+        Layer.DUST_UNITS_FLAG = Atmosphere.DUST_UNITS_FLAG
         Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT, **self.hydrostatic_height_derivatives(Atmosphere))
 
         #Based on the atmospheric layerinc, we calculate each required atmospheric path to model the measurements
@@ -3817,6 +3823,7 @@ class ForwardModel_0(DumpStrMixin):
             Layer.LAYANG = 90.0
 
         #Calculating the atmospheric layering
+        Layer.DUST_UNITS_FLAG = Atmosphere.DUST_UNITS_FLAG
         Layer.calc_layering(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
 
         #Setting the flags for the Path and calculation types
@@ -3911,6 +3918,7 @@ class ForwardModel_0(DumpStrMixin):
         Layer.LAYANG = 90.0
         
         #Calculating the atmospheric layering
+        Layer.DUST_UNITS_FLAG = Atmosphere.DUST_UNITS_FLAG
         Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT, **self.hydrostatic_height_derivatives(Atmosphere))
 
         #Based on the atmospheric layering, we calculate each required atmospheric path to model the measurements
@@ -4844,6 +4852,23 @@ class ForwardModel_0(DumpStrMixin):
         
         else:
             raise NotImplementedError(f'error in CIRSrad :: Calculation type "{IMODM}" not included in CIRSrad')
+
+
+        # Convert spectral radiance and its gradients to I/F.
+        if self.MeasurementX.IFORM == SpectraUnitEnum.I_over_F:
+            self.StellarX.calc_solar_flux()
+            interpolate_solar_flux = scipy.interpolate.interp1d(
+                self.StellarX.WAVE, self.StellarX.SOLFLUX
+            )
+            solar_flux = interpolate_solar_flux(self.SpectroscopyX.WAVE)
+            radiance_to_iof = np.pi / solar_flux
+
+            # (NWAVE, 1, 1) broadcasts over g-ordinates and paths.
+            SPECOUT *= radiance_to_iof[:, None, None]
+
+            if return_grad:
+                dTSURF *= radiance_to_iof[:, None, None]
+                dSPECOUT *= radiance_to_iof[:, None, None, None, None]
 
         #Now integrate over g-ordinates
         SPECOUT = np.tensordot(SPECOUT, self.SpectroscopyX.DELG, axes=([1],[0])) #NWAVE,NPATH
