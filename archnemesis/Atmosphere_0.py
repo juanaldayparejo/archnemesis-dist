@@ -2011,7 +2011,7 @@ class Atmosphere_0(DumpStrMixin):
             for i in range(self.NDUST):
                 ax1.plot(dust[:,i],h/1.0e3, label=f'aerosol species {i}')
             ax1.grid()
-            ax1.set_xlabel(r'Aerosol density (particles $\textrm{kg}^{-1}$)')
+            ax1.set_xlabel(r'Aerosol density (particles $kg^{-1}$)')
             ax1.set_ylabel('Altitude (km)')
             ax1.legend(loc='upper right', bbox_to_anchor=(1.0, 1.0))
             plt.tight_layout()
