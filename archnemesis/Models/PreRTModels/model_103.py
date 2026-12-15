@@ -2,7 +2,7 @@
 from typing import TYPE_CHECKING, Self, IO
 
 import numpy as np
-import matplotlib.pyplot as plt
+#import matplotlib.pyplot as plt
 
 from ._base import PreRTModelBase
 from ..ModelParameter import ModelParameter
@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     # but that is outside the scope of what I want to accomplish here
     from archnemesis.Variables_0 import Variables_0
     from archnemesis.ForwardModel_0 import ForwardModel_0
-    from archnemesis.Atmosphere_0 import Atmosphere_0
+    #from archnemesis.Atmosphere_0 import Atmosphere_0
     from archnemesis.Telluric_0 import Telluric_0
 
     nx = 'number of elements in state vector'
