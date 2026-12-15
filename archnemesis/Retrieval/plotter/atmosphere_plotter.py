@@ -148,7 +148,7 @@ class AtmospherePlotter:
 
 			with Value(next(ax_iter)) as ax:
 				ax.set_ylabel('height (km)')
-				ax.set_xlabel(r'aerosol_density (particles $m^{-3}$)')
+				ax.set_xlabel(r'aerosol_density (particles $\textrm{kg}^{-1}$)')
 				for i in range(atm.NDUST):
 					label = label = f'aerosol_species_id {i+1} - ' + aerosol_density_models[i].__class__.__name__ if aerosol_density_models[i] is not None else 'static profile'
 					ax.plot(aerosol_species_density[:,i], height_km, alpha=0.6, label = label)
