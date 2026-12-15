@@ -200,9 +200,8 @@ class Model66(PreRTModelBase):
         for jspec, q, xc in ((jspec1, q1, XCDEEP1), (jspec2, q2, XCDEEP2)):
             if 0 < jspec <= atm.NDUST:
                 dust[:, jspec-1] = q
-                atm.set_dust_units(jspec-1, per_gram=True)
                 atm.DUST_RENORMALISATION[jspec-1] = xc
-        atm.edit_DUST(dust)
+        atm.edit_DUST(dust) # Internal units always (particles / gram)
 
         _lgr.info(f'Model 66 :: pcloud={PCLOUD:.5g} pcond={pcond:.5g} atm; ifla1,ifla2 (1-based) = {ifla1+1},{ifla2+1}; '
                   f'khaze1,khaze2 (1-based) = {kh1+1 if kh1>=0 else -1},{kh2+1 if kh2>=0 else -1}; '

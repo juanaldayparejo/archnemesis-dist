@@ -264,10 +264,10 @@ class Model32(PreRTModelBase):
         xmap[:,iclip] = 0.0
         xprof = Q
 
-        #Now updating the atmosphere class with the new profile
-        atm.DUST[:,atm_profile_idx] = xprof[:]
-        atm.set_dust_units(atm_profile_idx, per_gram=True)
         _lgr.debug(f'{xprof=}')
+        #Now updating the atmosphere class with the new profile
+        atm.DUST[:,atm_profile_idx] = xprof[:] # Internal units always (particles / gram)
+        atm.DUST_RENORMALISATION[atm_profile_idx] = tau  #Adding flag to ensure that the dust optical depth is tau
 
         if MakePlot==True:
 
@@ -281,9 +281,6 @@ class Model32(PreRTModelBase):
             ax1.grid()
             plt.tight_layout()
 
-        # [JD] Question: What is this actually doing? The `tau` variable is associated with a deep abundance
-        #                not a total optical depth as far as I can tell.
-        atm.DUST_RENORMALISATION[atm_profile_idx] = tau  #Adding flag to ensure that the dust optical depth is tau
 
         return atm,xmap
 

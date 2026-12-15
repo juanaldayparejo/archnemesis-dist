@@ -221,10 +221,10 @@ class Model47(PreRTModelBase):
             # Derivative of X1[j] with respect to XWID (fwhm)
             xmap[2, j] = (2.0 * ((Y - Y0) ** 2) / XWID ** 3 - 1.0 / XWID) * X1[j]
 
-        # Update the atmosphere class with the new profile
-        atm.DUST[:, atm_profile_idx] = X1[:]
-        atm.set_dust_units(atm_profile_idx, per_gram=True)
         _lgr.debug(f'{X1=}')
+        # Update the atmosphere class with the new profile 
+        atm.DUST[:, atm_profile_idx] = X1[:] # Internal units always (particles / gram)
+        atm.DUST_RENORMALISATION[atm_profile_idx] = tau   #Adding flag to ensure that the dust optical depth is tau
 
         if MakePlot:
             fig, ax1 = plt.subplots(1, 1, figsize=(3, 4))
@@ -238,7 +238,6 @@ class Model47(PreRTModelBase):
             plt.tight_layout()
             plt.show()
 
-        atm.DUST_RENORMALISATION[atm_profile_idx] = tau   #Adding flag to ensure that the dust optical depth is tau
 
         return atm, xmap
 

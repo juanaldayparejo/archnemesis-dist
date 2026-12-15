@@ -146,9 +146,9 @@ class Model0(PreRTModelBase):
             atm.edit_T(xprof)
         
         elif atm_profile_type == AtmosphericProfileTypeEnum.AEROSOL_DENSITY:
-            temp = np.array(atm.DUST)
+            temp = np.array(atm.DUST) # Internal units always (particles / gram)
             temp[:,atm_profile_idx] = xprof
-            atm.edit_DUST(temp)
+            atm.edit_DUST(temp) # Internal units always (particles / gram)
         
         elif atm_profile_type == AtmosphericProfileTypeEnum.PARA_H2_FRACTION:
             atm.PARAH2(xprof)

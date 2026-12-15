@@ -80,7 +80,7 @@ class Model49(PreRTModelBase):
 
             DESCRIPTION :
 
-                Function defining the model parameterisation 51 (49 in NEMESIS).
+                Function defining the model parameterisation 49.
                 In this model, the profile is scaled using a single factor with 
                 respect to a reference profile.
 

@@ -3281,8 +3281,6 @@ class ForwardModel_0(DumpStrMixin):
             Layer.LAYHT = Scatter.SOL_ANG * 1.0e3
             Layer.LAYANG = 90.0
 
-        Layer.DUST_UNITS_FLAG = Atmosphere.DUST_UNITS_FLAG
-
         Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT, **self.hydrostatic_height_derivatives(Atmosphere))
 
         #Setting the flags for the Path and calculation types
@@ -3395,7 +3393,6 @@ class ForwardModel_0(DumpStrMixin):
         Layer.LAYANG = 90.0
         
         #Calculating the atmospheric layering
-        Layer.DUST_UNITS_FLAG = Atmosphere.DUST_UNITS_FLAG
         Layer.calc_layering(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
 
         #Based on the atmospheric layerinc, we calculate each required atmospheric path to model the measurements
@@ -3494,7 +3491,6 @@ class ForwardModel_0(DumpStrMixin):
         Layer.LAYANG = 90.0
 
         #Calculating the atmospheric layering
-        Layer.DUST_UNITS_FLAG = Atmosphere.DUST_UNITS_FLAG
         Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT, **self.hydrostatic_height_derivatives(Atmosphere))
 
         #Based on the atmospheric layerinc, we calculate each required atmospheric path to model the measurements
@@ -3591,7 +3587,6 @@ class ForwardModel_0(DumpStrMixin):
         Layer.LAYANG = 90.0
         
         #Calculating the atmospheric layering
-        Layer.DUST_UNITS_FLAG = Atmosphere.DUST_UNITS_FLAG
         Layer.calc_layering(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
 
         #Based on the atmospheric layerinc, we calculate each required atmospheric path to model the measurements
@@ -3691,7 +3686,6 @@ class ForwardModel_0(DumpStrMixin):
         Layer.LAYANG = 90.0
 
         #Calculating the atmospheric layering
-        Layer.DUST_UNITS_FLAG = Atmosphere.DUST_UNITS_FLAG
         Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID,VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT, **self.hydrostatic_height_derivatives(Atmosphere))
 
         #Based on the atmospheric layerinc, we calculate each required atmospheric path to model the measurements
@@ -3823,7 +3817,6 @@ class ForwardModel_0(DumpStrMixin):
             Layer.LAYANG = 90.0
 
         #Calculating the atmospheric layering
-        Layer.DUST_UNITS_FLAG = Atmosphere.DUST_UNITS_FLAG
         Layer.calc_layering(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
 
         #Setting the flags for the Path and calculation types
@@ -3918,7 +3911,6 @@ class ForwardModel_0(DumpStrMixin):
         Layer.LAYANG = 90.0
         
         #Calculating the atmospheric layering
-        Layer.DUST_UNITS_FLAG = Atmosphere.DUST_UNITS_FLAG
         Layer.calc_layeringg(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT, **self.hydrostatic_height_derivatives(Atmosphere))
 
         #Based on the atmospheric layering, we calculate each required atmospheric path to model the measurements

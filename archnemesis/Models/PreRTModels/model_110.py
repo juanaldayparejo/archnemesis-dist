@@ -212,13 +212,13 @@ class Model110(PreRTModelBase):
 
         new_dust = np.zeros((atm.NP,atm.NDUST))
 
-        new_dust[:,:] = atm.calc_dust_number_density_si(atm.DUST[:,:])
+        new_dust[:,:] = atm.calc_dust_number_density_si(atm.DUST[:,:]) # Internal units always (particles / gram)
         new_dust[:,idust0] = n1[:] * 1.0e6 #Converting from cm-3 to m-3
         new_dust[:,idust0+1] = n2[:] * 1.0e6
         new_dust[:,idust0+2] = n2p[:] * 1.0e6
         new_dust[:,idust0+3] = n3[:] * 1.0e6
 
-        atm.edit_DUST(atm.calc_dust_specific_density_si(new_dust))
+        atm.edit_DUST(atm.calc_dust_specific_density_si(new_dust)) # Internal units always (particles / gram)
 
         return atm
 

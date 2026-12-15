@@ -93,8 +93,7 @@ class Modelm1(PreRTModelBase):
 
                 Function defining the model parameterisation -1 in NEMESIS.
                 In this model, the aerosol profiles is modelled as a continuous profile in units
-                of particles perModelm1 gram of atmosphere. Note that typical units of aerosol profiles in NEMESIS
-                are in particles per gram of atmosphere
+                of particles per cubic meter (number density)
 
             INPUTS :
 
@@ -131,9 +130,9 @@ class Modelm1(PreRTModelBase):
             raise ValueError('error in model -1 :: Number of levels in atmosphere does not match the passed profile')
             
         if atm_profile_type == AtmosphericProfileTypeEnum.AEROSOL_DENSITY:
-            temp = np.array(atm.DUST)
+            temp = np.array(atm.calc_dust_number_density_si(atm.DUST)) # Internal units always (particles / gram)
             temp[:,atm_profile_idx] = xprof
-            atm.edit_DUST(temp)
+            atm.edit_DUST(atm.calc_dust_specific_density_si(temp)) # Internal units always (particles / gram)
             xmap = np.diag(xprof)
         
         else:
