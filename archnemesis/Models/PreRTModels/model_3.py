@@ -138,7 +138,7 @@ class Model3(PreRTModelBase):
             xmap[0,:] = atm.T
         
         elif atm_profile_type == AtmosphericProfileTypeEnum.AEROSOL_DENSITY:
-            atm.DUST[:, atm_profile_idx] *= scf # Internal units always (particles / gram)
+            atm.DUST[:, atm_profile_idx] *= scf # Internal units always (particles / kilogram)
             xmap[0,:] = atm.DUST[:, atm_profile_idx]
         
         elif atm_profile_type == AtmosphericProfileTypeEnum.PARA_H2_FRACTION:

@@ -417,7 +417,7 @@ class Layer_0(DumpStrMixin):
             the column j corresponds to the gas with RADTRANS ID ID[j].
         @param DUST: 2D array (NP,NDUST)
             DUST[i,j] is abundance of the dust population j at vertical point i
-            the column j corresponds to the dust population.
+            the column j corresponds to the dust population. (particles / kilogram)
         @param MOLWT: 1D array (NP)
             Molecular weight at each altitude level in kg mol-1
         """
@@ -455,7 +455,7 @@ class Layer_0(DumpStrMixin):
             the column j corresponds to the gas with RADTRANS ID ID[j].
         @param DUST: 2D array
             DUST[i,j] is abundance of the dust population j at vertical point i
-            the column j corresponds to the dust population.
+            the column j corresponds to the dust population. (particles / kg)
         @param MOLWT: 1D array (NP)
             Molecular weight at each altitude level in kg mol-1
         @param DHDT, DHDM: 2D arrays (NP,NP)
@@ -485,7 +485,7 @@ class Layer_0(DumpStrMixin):
                              'is not implemented for LAYTYP=3 (equal path length); the gradients will not include it')
             DHDT, DHDM = None, None
         if DHDT is not None:
-            DTH, DAH, DCH, DDELH, DLNPH = layer_height_derivatives(self.RADIUS, H, P, T, VMR, DUST, self.BASEH, self.BASEP,
+            DTH, DAH, DCH, DDELH, DLNPH = layer_height_derivatives(self.RADIUS, H, P, T, VMR, DUST*1E-3, self.BASEH, self.BASEP,
                                                      self.LAYTYP, LAYANG=self.LAYANG, LAYINT=self.LAYINT,
                                                      LAYHT=self.LAYHT, NINT=self.NINT, XMOLWT=MOLWT)
             self.DTE = self.DTE + DTH @ DHDT
@@ -549,7 +549,7 @@ class Layer_0(DumpStrMixin):
             the column j corresponds to the gas with RADTRANS ID ID[j].
         @param DUST: 2D array
             DUST[i,j] is abundance of the dust population j at vertical point i
-            the column j corresponds to the dust population.
+            the column j corresponds to the dust population. (particles / kilogram)
         @param PARAH2: 1D array
             Para-H2 fraction at each altitude level
         @param MOLWT: 1D array
@@ -558,7 +558,7 @@ class Layer_0(DumpStrMixin):
 
         HEIGHT,PRESS,TEMP,TOTAM,AMOUNT,PP,CONT,FRAC,DELH,BASET,LAYSF\
             = layer_average(RADIUS=self.RADIUS, H=self.H, P=self.P, T=self.T,
-                ID=ID, VMR=VMR, DUST=DUST, PARAH2=PARAH2, BASEH=self.BASEH, BASEP=self.BASEP,
+                ID=ID, VMR=VMR, DUST=DUST*1E-3, PARAH2=PARAH2, BASEH=self.BASEH, BASEP=self.BASEP,
                 LAYANG=self.LAYANG, LAYINT=self.LAYINT, LAYHT=self.LAYHT,
                 NINT=self.NINT, XMOLWT=MOLWT)
         self.HEIGHT = HEIGHT
@@ -592,14 +592,14 @@ class Layer_0(DumpStrMixin):
             the column j corresponds to the gas with RADTRANS ID ID[j].
         @param DUST: 2D array
             DUST[i,j] is abundance of the dust population j at vertical point i
-            the column j corresponds to the dust population.
+            the column j corresponds to the dust population. (particles / kilogram)
         @param MOLWT: 1D array
             Molecular weight at each altitude level 
         """
         # get averaged layer properties
         HEIGHT,PRESS,TEMP,TOTAM,AMOUNT,PP,CONT,FRAC,DELH,BASET,LAYSF,DTE,DAM,DCO,DPH,DAM_T,DCO_T,DCO_M,DLNP_T\
             = layer_averageg(RADIUS=self.RADIUS, H=self.H, P=self.P, T=self.T,
-                ID=ID, VMR=VMR, DUST=DUST, PARAH2=PARAH2, BASEH=self.BASEH, BASEP=self.BASEP,
+                ID=ID, VMR=VMR, DUST=DUST*1E-3, PARAH2=PARAH2, BASEH=self.BASEH, BASEP=self.BASEP,
                 LAYANG=self.LAYANG, LAYINT=self.LAYINT, LAYHT=self.LAYHT,
                 NINT=self.NINT, XMOLWT=MOLWT)
         self.HEIGHT = HEIGHT
@@ -830,7 +830,7 @@ def layer_average(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
         VMR[i,j] is Volume Mixing Ratio of gas j at vertical point i
         the column j corresponds to the gas with RADTRANS ID ID[j].
     @param DUST: 2D array
-        DUST[i,j] is dust density of dust popoulation j at vertical point i  (particles/m3)
+        DUST[i,j] is dust density of dust popoulation j at vertical point i  (particles/gram)
     @param PARAH2: 1D array
         Para-H2 fraction
     @param BASEH: 1D array
@@ -1076,7 +1076,7 @@ def layer_averageg(RADIUS, H, P, T, ID, VMR, DUST, PARAH2, BASEH, BASEP,
         VMR[i,j] is Volume Mixing Ratio of gas j at vertical point i
         the column j corresponds to the gas with RADTRANS ID ID[j].
     @param DUST: 2D array
-        DUST[i,j] is dust density of dust popoulation j at vertical point i  (particles/m3)
+        DUST[i,j] is dust density of dust popoulation j at vertical point i  (particles/gram)
     @param PARAH2: 1D array
         Para-H2 fraction
     @param BASEH: 1D array

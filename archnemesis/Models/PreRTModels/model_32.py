@@ -159,7 +159,7 @@ class Model32(PreRTModelBase):
         #Calculating the actual atmospheric scale height in each level
         R = const.R
         scale = R * atm.T / (atm.MOLWT * atm.GRAV)   #scale height (m)
-        rho = atm.calc_rho()*1e-3    #density (kg/m3)
+        rho = atm.calc_rho()    #density (kg/m3)
 
         #Profile and its analytic derivatives with respect to ln(tau), ln(frac_scale_height) and ln(p_ref)
         #(rows 0, 1 and 2 of xmap). Each quantity X is carried with Xg = dX/d(ln fsh) and Xp = dX/d(ln p_ref).
@@ -266,7 +266,7 @@ class Model32(PreRTModelBase):
 
         _lgr.debug(f'{xprof=}')
         #Now updating the atmosphere class with the new profile
-        atm.DUST[:,atm_profile_idx] = xprof[:] # Internal units always (particles / gram)
+        atm.DUST[:,atm_profile_idx] = xprof[:] # Internal units always (particles / kilogram)
         atm.DUST_RENORMALISATION[atm_profile_idx] = tau  #Adding flag to ensure that the dust optical depth is tau
 
         if MakePlot==True:

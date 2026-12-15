@@ -210,7 +210,7 @@ class Atmosphere_0(DumpStrMixin):
         self.HYDROSTAT_PASSES = None #List of (H, GRAV) at the start of each pass of the last call to adjust_hydrostatH
                                      #(used by calc_hydrostatH_derivatives; only valid until H, T or MOLWT change)
         self.VMR = None # np.zeros((NP,NVMR)) or np.zeros((NP,NVMR,NLOCATIONS)) 
-        self.DUST = None # np.zeros((NP,NDUST)) or np.zeros((NP,NDUST,NLOCATIONS)) # particles per gram of atmosphere (specific density)
+        self.DUST = None # np.zeros((NP,NDUST)) or np.zeros((NP,NDUST,NLOCATIONS)) # particles per kg of atmosphere (specific density)
         self.DUST_RENORMALISATION = {} # flags for normalising clouds to specific opacity
         self.DUST_RENORMALISATION_IX = {} # state vector index of the opacity each renormalised cloud is scaled to (for the gradients)
         self.PARAH2 = None # np.zeros(NP) 
@@ -712,7 +712,7 @@ class Atmosphere_0(DumpStrMixin):
         """
         Edit the aerosol abundance profile.
         @param DUST_array: 2D or 3D array
-            Dust abundance in particles per gram.
+            Dust abundance in particles per kilo gram.
             Array size must be (NP,NDUST) or (NP,NDUST,NLOCATIONS)
         """
         array = np.array(array)
@@ -855,7 +855,7 @@ class Atmosphere_0(DumpStrMixin):
                 molwt[:,:] = molwt[:,:] + self.VMR[:,i,:] * molwt1[i]
 
         molwt = molwt / vmrtot
-        self.MOLWT = molwt / 1000.
+        self.MOLWT = molwt / 1000. # convert to kg/mol
 
     ##################################################################################
 
@@ -885,7 +885,7 @@ class Atmosphere_0(DumpStrMixin):
             dust_number_density : np.ndarray, # [NP, NDUST] (N_dust_particles / m^{3}) of atmosphere
     ) -> np.ndarray: # [NP, NDUST] (N_dust_particles / kg) of atmosphere
         """
-            Calculate the specific gravity (number of dust particles per kg) of the atmosphere.
+            Calculate the specific density (number of dust particles per kg) of the atmosphere.
             
             n_dust - Number of dust particles per cubic meter (m^{-3})
             N_dust - Number of dust particles
@@ -1477,7 +1477,7 @@ class Atmosphere_0(DumpStrMixin):
 
     ##################################################################################
 
-    def normalise_dust(self,idust):
+    def normalise_dust(self,idust) -> np.ndarray: # [NP] | [NP,NLOCATIONS] column optical depth (units?)
         """
         Subroutine to normalise the column of a given aerosol population so that the column optical
         depth is given by the values in Scatter.KEXT
@@ -1495,34 +1495,37 @@ class Atmosphere_0(DumpStrMixin):
 
         from scipy import integrate
 
-        if self.NLOCATIONS==1:
 
-            #We assume that what is in DUST is in particles m-3, and we integrate it over altitude to get dust column in particles m-2
-            dust_col = integrate.simpson(self.DUST[:,idust], x=self.H) 
+        if self.NLOCATIONS==1:
+            dust_number_density = self.calc_dust_number_density_si(self.DUST[:,idust])
+
+            #We assume that what is in dust_number_density is in particles m-3, and we integrate it over altitude to get dust column in particles m-2
+            dust_col = integrate.simpson(dust_number_density, x=self.H) 
 
             #Normalising the aerosol profile so that the column is 1 particles m-2
-            self.DUST[:,idust] /= dust_col
+            dust_number_density /= dust_col
             
             #Applying a factor of 1.0e4 because the values in Scatter.KEXT are in cm2
-            self.DUST[:,idust] *= 1.0e4
+            dust_number_density *= 1.0e4
             
             #This way we will have that the column optical depth of this aerosol population is given by Scatter.KEXT 
 
         else:
-            
+            dust_number_density = np.zeros((self.DUST.shape[0], self.DUST.shape[2]))
             for ilocation in range(self.NLOCATIONS):
-            
-                #We assume that what is in DUST is in particles m-3, and we integrate it over altitude to get dust column in particles m-2
-                dust_col = integrate.simpson(self.DUST[:,idust,ilocation], x=self.H[:,ilocation]) 
+                dust_number_density[:ilocation] = self.calc_dust_number_density_si(self.DUST[:,idust,ilocation])
+                
+                #We assume that what is in dust_number_density is in particles m-3, and we integrate it over altitude to get dust column in particles m-2
+                dust_col = integrate.simpson(dust_number_density[:ilocation], x=self.H[:,ilocation]) 
 
                 #Normalising the aerosol profile so that the column is 1 particles m-2
-                self.DUST[:,idust,ilocation] /= dust_col
+                dust_number_density[:ilocation] /= dust_col
                 
                 #Applying a factor of 1.0e4 because the values in Scatter.KEXT are in cm2
-                self.DUST[:,idust,ilocation] *= 1.0e4
+                dust_number_density[:ilocation] *= 1.0e4
                 
                 #This way we will have that the column optical depth of this aerosol population is given by Scatter.KEXT 
-
+        return dust_number_density
     ##################################################################################
 
     def select_location(self,iLOCATION):
@@ -1737,7 +1740,7 @@ class Atmosphere_0(DumpStrMixin):
             tmp = np.fromfile(f,sep=' ',count=naero+1,dtype='float')
             height[i] = tmp[0]
             for j in range(naero):
-                aerodens[i,j] = tmp[j+1]  #particle per gram of atm
+                aerodens[i,j] = tmp[j+1] #particle per gram of atm
 
         #Storing the results into the atmospheric class
         if self.NP==None:
@@ -1752,7 +1755,7 @@ class Atmosphere_0(DumpStrMixin):
         if self.H is None:
             self.edit_H(height*1E3)   #m
 
-        self.edit_DUST(aerodens)    #particles per gram of atm
+        self.edit_DUST(aerodens*1E3)    #particles per kilogram of atm
 
     ##################################################################################
 
@@ -1772,10 +1775,10 @@ class Atmosphere_0(DumpStrMixin):
                 f.write(f'{self.H[i]*1E-3:< 15.8E}')
                 
                 if self.NDUST == 0:
-                    f.write(f'{self.DUST[i]:< 15.8E}')
+                    f.write(f'{self.DUST[i]*1E-3:< 15.8E}') # write particles per gram
                 else:
                     for j in range(self.NDUST):
-                        f.write(f' {self.DUST[i,j]:< 15.8E}')
+                        f.write(f' {self.DUST[i,j]*1E-3:< 15.8E}') # write particles per gram
                 f.write('\n')
 
     ##################################################################################

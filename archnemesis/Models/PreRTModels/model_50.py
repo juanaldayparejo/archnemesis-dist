@@ -137,12 +137,12 @@ class Model50(PreRTModelBase):
         elif ipar>atm.NVMR:
             jtmp = ipar - (atm.NVMR+1)
             if jtmp<atm.NDUST:
-                xref[:] = atm.DUST[:,jtmp] # Internal units always (particles / gram)
+                xref[:] = atm.DUST[:,jtmp] # Internal units always (particles / kilogram)
                 x1[:] = atm.DUST[:,jtmp] * xprof
                 dust = np.zeros((atm.NP,atm.NDUST))
                 dust[:,:] = atm.DUST
                 dust[:,jtmp] = x1
-                atm.edit_DUST(dust) # Internal units always (particles / gram)
+                atm.edit_DUST(dust) # Internal units always (particles / kilogram)
             elif jtmp==atm.NDUST:
                 xref[:] = atm.PARAH2
                 x1[:] = atm.PARAH2 * xprof

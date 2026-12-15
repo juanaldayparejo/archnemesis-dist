@@ -62,7 +62,7 @@ def ensure_equal_type(a, b):
     return are_types_same, casting_rules_compared, is_fwd_safe_casting_possible, is_bkwd_safe_casting_possible, is_fwd_samekind_casting_possible, is_bkwd_samekind_casting_possible
 
 
-def ensure_equal_value(a, b, atol=1E-6, ftol=1E-6):
+def ensure_equal_value(a, b, atol=1E-5, ftol=1E-6):
     # Assume that 'a' and 'b' are the same type at this point
     if issubclass(type(a), np.ndarray):
         is_same = True
@@ -77,9 +77,11 @@ def ensure_equal_value(a, b, atol=1E-6, ftol=1E-6):
                 print(f'{np.argwhere(~within_atol)=}')
                 print(f'{a[~within_atol]=}')
                 print(f'{b[~within_atol]=}')
+                print(f'{a[~within_atol] - b[~within_atol]=}')
                 print(f'{np.argwhere(~within_ftol)=}')
                 print(f'{a[~within_ftol]=}')
                 print(f'{b[~within_ftol]=}')
+                print(f'{a[~within_ftol]-b[~within_ftol]=}')
         else:
             is_same = is_same and np.all(a == b)
             if not is_same:

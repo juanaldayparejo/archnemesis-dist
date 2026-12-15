@@ -107,7 +107,7 @@ class Model1002(PreRTModelBase):
             if jtmp<atm.NDUST:
                 xref[:] = atm.DUST[:,jtmp,:]
                 x1[:] = np.transpose(np.transpose(atm.DUST[:,jtmp,:]) * scf[:])
-                atm.DUST[:,jtmp,:] = x1 # Internal units always (particles / gram)
+                atm.DUST[:,jtmp,:] = x1 # Internal units always (particles / kilogram)
             elif jtmp==atm.NDUST:
                 xref[:] = atm.PARAH2[:,:]
                 x1[:] = np.transpose(np.transpose(atm.PARAH2[:,:]) * scf)

@@ -150,7 +150,7 @@ class Model47(PreRTModelBase):
         # Calculate atmospheric properties
         R = const.R
         scale = R * atm.T / (atm.MOLWT * atm.GRAV)   #scale height (m)
-        rho = atm.calc_rho()*1e-3    #density (kg/m3)
+        rho = atm.calc_rho()    #density (kg/m3)
 
         # Convert pressures to atm
         P = atm.P / 101325.0  # Pressure in atm
@@ -223,7 +223,7 @@ class Model47(PreRTModelBase):
 
         _lgr.debug(f'{X1=}')
         # Update the atmosphere class with the new profile 
-        atm.DUST[:, atm_profile_idx] = X1[:] # Internal units always (particles / gram)
+        atm.DUST[:, atm_profile_idx] = X1[:] # Internal units always (particles / kilogram)
         atm.DUST_RENORMALISATION[atm_profile_idx] = tau   #Adding flag to ensure that the dust optical depth is tau
 
         if MakePlot:

@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 class Modelm1(PreRTModelBase):
     """
     In this model, the aerosol profiles is modelled as a continuous profile in units
-    of particles per gram of atmosphere. Note that typical units of aerosol profiles in NEMESIS
+    of particles per cubic meter of atmosphere. Note that typical units of aerosol profiles in NEMESIS
     are in particles per gram of atmosphere
     """
     
@@ -130,9 +130,9 @@ class Modelm1(PreRTModelBase):
             raise ValueError('error in model -1 :: Number of levels in atmosphere does not match the passed profile')
             
         if atm_profile_type == AtmosphericProfileTypeEnum.AEROSOL_DENSITY:
-            temp = np.array(atm.calc_dust_number_density_si(atm.DUST)) # Internal units always (particles / gram)
+            temp = np.array(atm.calc_dust_number_density_si(atm.DUST)) # Internal units always (particles / kilogram)
             temp[:,atm_profile_idx] = xprof
-            atm.edit_DUST(atm.calc_dust_specific_density_si(temp)) # Internal units always (particles / gram)
+            atm.edit_DUST(atm.calc_dust_specific_density_si(temp)) # Internal units always (particles / kilogram)
             xmap = np.diag(xprof)
         
         else:
