@@ -2,7 +2,7 @@
 
 
 import dataclasses as dc
-from typing import TYPE_CHECKING
+from typing import ClassVar#, TYPE_CHECKING
 
 import numpy as np
 import matplotlib as mpl
@@ -10,8 +10,12 @@ import matplotlib.pyplot as plt
 
 from .value import Value
 
-if TYPE_CHECKING:
-	from ..Retrieval import Retrieval
+from archnemesis.helpers.array_helper import get_edges_from_mids
+
+from .base_plotter import BasePlotter
+
+#if TYPE_CHECKING:
+#	from ..Retrieval import Retrieval
 
 import archnemesis.cfg.logs as logging
 _lgr = logging.getLogger(__name__)
@@ -20,22 +24,36 @@ _lgr.setLevel(logging.INFO)
 
 
 @dc.dataclass(slots=True)
-class LayerOpacityPlotter:
-	retrieval : "Retrieval"
+class LayerOpacityPlotter(BasePlotter):
+	plot_name : ClassVar[str] = 'layer_opacity'
 	
 	def can_plot(self):
 		return self.retrieval.Layer is not None
 	
-	def plot(self) -> tuple[str, mpl.figure.Figure, tuple[np.ndarray[mpl.axes.Axes]]]:
-		if self.retrieval.Layer.TAUTOT is None:
+	def _before_plot(self):
+		if self.retrieval.Layer.TAUTOT is None or self.retrieval.Layer.TAUTOT.shape[0] != self.retrieval.Spectroscopy.NWAVE:
+			_lgr.debug('Calculating layer opacity...')
 			self.retrieval.calculate_layer_opacity()
-		return 'layer_opacity', *self.do_plot(self.retrieval.Layer, self.retrieval.Spectroscopy, self.retrieval.Measurement)
+	
+	def _plot_impl(self):
+		return self.__class__.plot_fn(self.retrieval.Layer, self.retrieval.Spectroscopy, self.retrieval.Measurement)
 
-	def do_plot(self, Layer, Spectroscopy, Measurement, f=None) -> tuple[mpl.figure.Figure, tuple[np.ndarray[mpl.axes.Axes]]]:
-		
+	@classmethod
+	def plot_fn(cls, Layer, Spectroscopy, Measurement, f=None) -> tuple[mpl.figure.Figure, tuple[np.ndarray[mpl.axes.Axes]]]:
 		_lgr.debug(f'{Spectroscopy.WAVE.shape=} {Spectroscopy.NWAVE}')
 		_lgr.debug(f'{Layer.BASEP.shape=}')
 		_lgr.debug(f'{Layer.TAUTOT.shape=}')
+		
+		_lgr.debug(f'{Spectroscopy.LOCATION=}')
+		_lgr.debug(f'{Spectroscopy._locations=}')
+		
+		wavecalc_min,wavecalc_max = Measurement.calc_wave_range(apply_doppler=True,IGEOM=0)
+			
+		#Reading tables in the required wavelength range
+		if Spectroscopy.NGAS>0:
+			Spectroscopy.read_tables(wavemin=wavecalc_min,wavemax=wavecalc_max)
+		
+		
 	
 		#Calculating new wave array
 		#Measurement.build_ils(IGEOM=0)
@@ -44,17 +62,18 @@ class LayerOpacityPlotter:
 		#Reading tables in the required wavelength range
 		#Spectroscopy.read_tables(wavemin=wavecalc_min,wavemax=wavecalc_max)
 	
+		wav_edges = get_edges_from_mids(Spectroscopy.WAVE)
+		pressure_edges = get_edges_from_mids(Layer.BASEP) / 1E5
+		height_edges = get_edges_from_mids(Layer.BASEH) / 1E3
+		
+		_lgr.debug(f'{wav_edges.shape=} {pressure_edges.shape=} {height_edges.shape=}')
+	
 		# TAUTOT : (NWAV,NG,NLAYER), DELG : (NG) -> opacity_at_wav_layer : (NWAV,NLAYER)
+		_lgr.debug(f'{Spectroscopy.DELG=}')
+		_lgr.debug(f'{Spectroscopy.ILBL=}')
 		opacity_at_wav_layer = np.tensordot(Layer.TAUTOT, Spectroscopy.DELG, axes=([1],[0])).T[:,::-1] # opacity is unitless, is already scaled to thickness of layer
+		_lgr.debug(f'{opacity_at_wav_layer.shape=}')
 		
-		wav_edges = np.array([
-			1.5*Spectroscopy.WAVE[0] - 0.5*Spectroscopy.WAVE[1],
-			*(0.5*(Spectroscopy.WAVE[:-1] + Spectroscopy.WAVE[1:])),
-			1.5*Spectroscopy.WAVE[-1] - 0.5*Spectroscopy.WAVE[-2]
-		])
-		
-		pressure_edges = (np.array([*Layer.BASEP, 2*Layer.BASEP[-1]-Layer.BASEP[-2]]) / 1E5)
-		height_edges = (np.array([*Layer.BASEH, 2*Layer.BASEH[-1]-Layer.BASEH[-2]]) / 1E3)
 		
 		height_to_pressure = lambda h: np.exp(np.interp(h, height_edges, np.log(pressure_edges)))
 		pressure_to_height = lambda p: np.log(np.interp(p, pressure_edges[::-1], np.exp(height_edges[::-1])))

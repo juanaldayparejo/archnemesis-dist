@@ -37,24 +37,25 @@ import archnemesis.enum
 
 #import archnemesis.helpers.maths_helper as maths_helper
 #from archnemesis.helpers.io_helper import SimpleProgressTracker
-import archnemesis.database
-#from archnemesis.database.filetypes.lbltable import LblDataTProfilesAtPressure#, LblDataTPGrid
-from archnemesis.database.datatypes.wave_point import WavePoint
-#from archnemesis.database.datatypes.wave_range import WaveRange
-from archnemesis.database.datatypes.gas_isotopes import GasIsotopes
-from archnemesis.database.datatypes.gas_descriptor import RadtranGasDescriptor
+import archnemesis.spectral_data.database
+from archnemesis.spectral_data.database.datatypes.wave_point import WavePoint
+#from archnemesis.spectral_data.database.datatypes.wave_range import WaveRange
+from archnemesis.spectral_data.database.datatypes.gas_isotopes import GasIsotopes
+from archnemesis.spectral_data.database.datatypes.gas_descriptor import RadtranGasDescriptor
 
-from archnemesis.database.datatypes.line_set_data import LineSetData
-from archnemesis.database.datatypes.pseudo_continuum_data import PseudoContinuumData
-from archnemesis.database.datatypes.pf_list import PFList
+from archnemesis.spectral_data.database.datatypes.line_set_data import LineSetData
+from archnemesis.spectral_data.database.datatypes.pseudo_continuum_data import PseudoContinuumData
+from archnemesis.spectral_data.database.datatypes.pf_list import PFList
 
-from archnemesis.database.filetypes.ans_line_data_file import AnsLineDataFile
-from archnemesis.database.filetypes.ans_partition_fn_data_file import AnsPartitionFunctionDataFile
-from archnemesis.database.filetypes.ans_pseudo_continuum_file import AnsPseudoContinuumFile
+from archnemesis.spectral_data.database.filetypes.ans_line_data_file import AnsLineDataFile
+from archnemesis.spectral_data.database.filetypes.ans_partition_fn_data_file import AnsPartitionFunctionDataFile
+from archnemesis.spectral_data.database.filetypes.ans_pseudo_continuum_file import AnsPseudoContinuumFile
 
 from archnemesis.download.database import get_reference_database_downloader_from_path
 
 from archnemesis.Data.path_data import archnemesis_path 
+
+from ._DumpStrMixin import DumpStrMixin
 
 # Logging
 import archnemesis.cfg.logs as logging
@@ -651,7 +652,7 @@ class Cache:
             self.n_cache_miss += 1
         else:
             self.n_cache_hit += 1
-            _lgr.debug(f'CACHE HIT:: {bucket=} {identity=}')
+            #_lgr.debug(f'CACHE HIT:: {bucket=} {identity=}')
         
         return result
         
@@ -659,7 +660,7 @@ class Cache:
         found_bucket = self._buckets.get(bucket, None)
         if found_bucket is None:
             self._buckets[bucket] = CachePriorityDataHolder(self._n_max_per_bucket)
-        
+        #_lgr.debug(f'CACHE SET:: {bucket=} {identity=}')
         return found_bucket.set(identity, value)
         
 _MODULE_CACHE : Cache = Cache()
@@ -674,6 +675,7 @@ class LineSetSpecData:
     s_min : float
     t_ref : float
     p_ref : float
+    t_str : float
     rt_gas_desc : RadtranGasDescriptor
     broadening_molecule_ids : tuple[int,...]
     req_wn_range : tuple[float,float]
@@ -701,6 +703,7 @@ class LineSetSpecData:
             single_iso_line_set_data.s_min,
             single_iso_line_set_data.t_ref,
             single_iso_line_set_data.p_ref,
+            single_iso_line_set_data.t_str,
             rt_gas_desc,
             (-1, *(int(x) for x in ambient_gasses)),
             single_iso_line_set_data.req_wn_range,
@@ -751,59 +754,64 @@ class LineSetSpecData:
         
         self._data.flags.writeable = False
         self._data_hash = hash(bytes(self._data))
+        
+        
+    @property
+    def is_null_data(self) -> bool:
+        return self.t_ref < 0 or self.p_ref < 0
     
     @property
-    def n_lines(self):
-        return self._data.shape[1]
-    
-    @property
-    def n_fields(self):
-        return self._data.shape[0]
-    
-    @property
-    def n_broadeners(self):
-        return len(self.broadening_molecule_ids)
-    
-    @property
-    def has_data(self):
+    def has_data(self) -> bool:
         return self.n_lines != 0
     
     @property
-    def NU(self):
+    def n_lines(self) -> int:
+        return self._data.shape[1]
+    
+    @property
+    def n_fields(self) -> int:
+        return self._data.shape[0]
+    
+    @property
+    def n_broadeners(self) -> int:
+        return len(self.broadening_molecule_ids)
+    
+    @property
+    def NU(self) -> np.ndarray:
         return self._data[0]
     
     @property
-    def SW(self):
+    def SW(self) -> np.ndarray:
         return self._data[1]
     
     @property
-    def ELOWER(self):
+    def ELOWER(self) -> np.ndarray:
         return self._data[2]
     
     @property
-    def STIMULATED_EMISSION_REF(self):
+    def STIMULATED_EMISSION_REF(self) -> np.ndarray:
         return self._data[3]
     
     @property
-    def A(self):
+    def A(self) -> np.ndarray:
         return self._data[4]
     
     @property
-    def SELF_BROADENING_PARAMS(self):
+    def SELF_BROADENING_PARAMS(self) -> np.ndarray:
         """
         gamma_self, n_self, delta_self
         """
         return self._data[5:8]
     
     @property
-    def FOREIGN_BROADENING_PARAMS(self):
+    def FOREIGN_BROADENING_PARAMS(self) -> np.ndarray:
         """
         (gamma_amb, n_amb, delta_amb) for each ambient gas
         """
         return self._data[8:]
     
     @property
-    def ALL_BROADENING_PARAMS(self):
+    def ALL_BROADENING_PARAMS(self) -> np.ndarray:
         """
         (gamma, n, delta) for "self" and each ambient gas
         """
@@ -814,6 +822,7 @@ class LineSetSpecData:
             self.s_min,
             self.t_ref,
             self.p_ref,
+            self.t_str,
             self.broadening_molecule_ids,
             self.req_wn_range,
             *self.rt_gas_desc,
@@ -840,11 +849,12 @@ class LineSetSpecData:
         wn_calc_range : None | tuple[float,float] = None,
         include_pressure_shift : bool = True,
         use_cache : bool = True,
+        refresh_cache = False,
     ) -> np.ndarray:
         if out is None:
             out = np.zeros_like(wn_grid, dtype=float)
         
-        if not self.has_data: # Skip all calculation if no data present
+        if self.is_null_data or not self.has_data: # Skip all calculation if no data present
             return out
         
         q_ratio = partition_function(self.t_ref) / partition_function(t_calc)
@@ -869,7 +879,8 @@ class LineSetSpecData:
                 wn_calc_range,
                 include_pressure_shift,
             )
-            cache_result = self._result_cache.get(result_bucket, result_identity, None)
+            if not refresh_cache:
+                cache_result = self._result_cache.get(result_bucket, result_identity, None)
             
             if cache_result is not None:
                 out[...] = cache_result
@@ -921,14 +932,19 @@ class LineSetSpecData:
         t_calc,
         partition_function : Callable[[float,], float], # Accepts a temperature, returns a partition function value for that temperature for one isotopologue
         wn_calc_range : None | tuple[float,float] = None,
-        use_cache = True
+        use_cache = True,
+        refresh_cache = False,
     ) -> np.ndarray:
+        if self.is_null_data or not self.has_data:
+            return np.empty((0,), dtype=float)
+        
         result = None
         
         if use_cache:
             result_bucket = (self.__class__.__name__, 'get_line_strength')
             result_identity = (wn_calc_range, t_calc, self.cache_identity())
-            result = self._result_cache.get(result_bucket, result_identity, None)
+            if not refresh_cache:
+                result = self._result_cache.get(result_bucket, result_identity, None)
         
         if result is None:
             result = np.empty((self._data.shape[1],))
@@ -957,14 +973,19 @@ class LineSetSpecData:
         self,
         t_calc,
         wn_calc_range : None | tuple[float,float] = None,
-        use_cache = True
+        use_cache = True,
+        refresh_cache = False,
     ) -> np.ndarray:
+        if self.is_null_data or not self.has_data:
+            return np.empty((0,), dtype=float)
+        
         result = None
         
         if use_cache:
             result_bucket = (self.__class__.__name__, 'get_doppler_width')
             result_identity = ( wn_calc_range, t_calc, self.cache_identity())
-            result = self._result_cache.get(result_bucket, result_identity, None)
+            if not refresh_cache:
+                result = self._result_cache.get(result_bucket, result_identity, None)
         
         if result is None:
             result = np.empty((self._data.shape[1],))
@@ -993,14 +1014,19 @@ class LineSetSpecData:
         p_calc,
         mol_mix_frac : np.ndarray,
         wn_calc_range : None | tuple[float,float] = None,
-        use_cache = True
+        use_cache = True,
+        refresh_cache = False,
     ) -> np.ndarray:
+        if self.is_null_data or not self.has_data:
+            return np.empty((0,), dtype=float)
+        
         result = None
         
         if use_cache:
             result_bucket = (self.__class__.__name__, 'get_lorentz_width')
             result_identity = ( wn_calc_range, t_calc, p_calc, *mol_mix_frac, self.cache_identity())
-            result = self._result_cache.get(result_bucket, result_identity, None)
+            if not refresh_cache:
+                result = self._result_cache.get(result_bucket, result_identity, None)
         
         if result is None:
             result = np.empty((self._data.shape[1],))
@@ -1024,7 +1050,38 @@ class LineSetSpecData:
         
         return result
 
-    def remove_lines(
+    def remove_weak_lines_at_t_str(
+            self,
+            partition_function : PFList,
+            target_t_str : float,
+            target_s_min : float,
+    ):
+        if self.is_null_data:
+            self.remove_masked_lines(np.ones_like(self.NU, dtype=bool)) # remove all data if null
+            return
+        if not self.has_data: # No lines to remove
+            return
+        
+        if target_s_min > 0 and target_t_str > 0:
+            # If there is a minimum strength and a temperature at which that strength is supposed to have been calculated
+            # ensure it is true by removing lines weaker than `s_min` at `t_str`
+            line_strength = self.get_line_strength(
+                t_calc = target_t_str,
+                partition_function = partition_function,
+            )
+            mask = line_strength <= target_s_min
+            self.remove_masked_lines(mask)
+            self.t_str = target_t_str
+            self.s_min = target_s_min
+            
+            # Ensure we store the new line strengths in the cache
+            self.get_line_strength(
+                t_calc = target_t_str,
+                partition_function = partition_function,
+                refresh_cache=True,
+            )
+
+    def remove_masked_lines(
             self,
             mask : np.ndarray
     ):
@@ -1048,8 +1105,7 @@ class CombinedLineSetSpecData:
     @classmethod
     def create_from(cls, ld_list : list[LineSetSpecData]) -> Self:
         n_total_lines = sum(x.n_lines for x in ld_list)
-    
-            
+        
         if not all(x.n_fields == ld_list[0].n_fields for x in ld_list):
             raise RuntimeError('Cannot create combined line data as different isotopologues have a different number of fields')
         
@@ -1201,50 +1257,54 @@ class PseudoContSpecData:
         self._data_hash = hash(bytes(self._data))
     
     @property
-    def WN_BIN_CENTER(self):
+    def is_null_data(self) -> bool:
+        return self.t_cont < 0 or self.p_cont < 0
+    
+    @property
+    def has_data(self) -> bool:
+        """
+        Return `True` if there is some data in the pseudo continuum that would produce some absorption.
+        """
+        return np.any(self.LINE_STRENGTH_SUM != 0)
+    
+    @property
+    def WN_BIN_CENTER(self) -> np.ndarray:
         return self._data[0]
     
     @property
-    def WN_BIN_WIDTH(self):
+    def WN_BIN_WIDTH(self) -> np.ndarray:
         return self._data[1]
     
     @property
-    def LINE_STRENGTH_SUM(self):
+    def LINE_STRENGTH_SUM(self) -> np.ndarray:
         return self._data[2]
     
     @property
-    def LSW_MEAN_LOWER_STATE_ENERGY(self):
+    def LSW_MEAN_LOWER_STATE_ENERGY(self) -> np.ndarray:
         return self._data[3]
     
     @property
-    def WAVE_AND_LINE_DATA(self):
+    def WAVE_AND_LINE_DATA(self) -> np.ndarray:
         """
         (wn_bin_center, wn_bin_width, line_strength_sum, lsw_mean_lower_state_energy)
         """
         return self._data[:4]
     
     @property
-    def SELF_BROADENING_LSW_PARAMS(self):
+    def SELF_BROADENING_LSW_PARAMS(self) -> np.ndarray:
         return self._data[4:7]
     
     @property
-    def FOREIGN_BROADENING_LSW_PARAMS(self):
+    def FOREIGN_BROADENING_LSW_PARAMS(self) -> np.ndarray:
         return self._data[7:]
     
     @property
-    def ALL_BROADENING_LSW_PARAMS(self):
+    def ALL_BROADENING_LSW_PARAMS(self) -> np.ndarray:
         """
             (gamma, n, delta) for "self" and ambient gasses
         """
         return self._data[4:]
-    
-    @property
-    def has_data(self):
-        """
-        Return `True` if there is some data in the pseudo continuum that would produce some absorption.
-        """
-        return np.any(self._data[2] != 0)
-    
+
     def cache_identity(self) -> tuple:
         return (
             self.s_min,
@@ -1266,45 +1326,59 @@ class PseudoContSpecData:
         """
         Add lines with strength below `s_max` to the pseudo continuum from `line_set_data` 
         """
-        self._data.flags.writeable = True
+        if line_set_data.has_data and not line_set_data.is_null_data:
+            # Only add lines from data that has lines to add, and is not null data
+            self._data.flags.writeable = True
+            
+            if self.is_null_data: 
+                # We should ensure the data is zeroed before we add to it, but keep bin centers and widths
+                self.LINE_STRENGTH_SUM[...] = 0.0
+                self.LSW_MEAN_LOWER_STATE_ENERGY[...] = 0.0
+                self.ALL_BROADENING_LSW_PARAMS[...] = 0.0
+                # Set the continuum temperature and pressure based upon line data
+                self.t_cont = line_set_data.t_str if line_set_data.t_str > 0 else line_set_data.t_ref
+                self.p_cont = line_set_data.p_ref
+            
+            if self.t_cont != line_set_data.t_str:
+                _lgr.warn(f'Adding lines from line set data to pseudo-continuum, but t_cont={self.t_cont} is not identical to {line_set_data.t_str}. This *may* mean that not all lines are accounted for')
+            
+            self._data[3:] *= self._data[2:3] # multiply "line strength weighted means" by line strength sum
+            
+            # loop through `line_set_data` and add lower state energies and broadening params to correct wn_bins
+            bin_edges = np.zeros((self.WN_BIN_CENTER.shape[0]+1,), dtype=float)
+            bin_edges[:-1] = self.WN_BIN_CENTER - self.WN_BIN_WIDTH/2
+            bin_edges[-1] = self.WN_BIN_CENTER[-1] + self.WN_BIN_WIDTH[-1]/2
+            
+            line_strength = line_set_data.get_line_strength(
+                t_calc = self.t_cont,
+                partition_function = partition_function
+            )
+            
+            # NOTE: We need to use bin edges as otherwise there is a degeneracy between things in 0th bin and
+            # things to the left of 0th bin. However, we must then subtract 1 from the index.
+            ls_idxs = np.digitize(line_set_data.NU, bin_edges, right=False) - 1
+            ls_mask = (line_strength <= s_max) & (ls_idxs > 0) & (ls_idxs < (self._data.shape[1]))
         
-        self._data[3:] *= self._data[2:3] # multiply "line strength weighted means" by line strength sum
-        
-        # loop through `line_set_data` and add lower state energies and broadening params to correct wn_bins
-        bin_edges = np.zeros((self.WN_BIN_CENTER.shape[0]+1,), dtype=float)
-        bin_edges[:-1] = self.WN_BIN_CENTER - self.WN_BIN_WIDTH/2
-        bin_edges[-1] = self.WN_BIN_CENTER[-1] + self.WN_BIN_WIDTH[-1]/2
-        
-        line_strength = line_set_data.get_line_strength(
-            t_calc = self.t_cont,
-            partition_function = partition_function
-        )
-        
-        # NOTE: We need to use bin edges as otherwise there is a degeneracy between things in 0th bin and
-        # things to the left of 0th bin. However, we must then subtract 1 from the index.
-        ls_idxs = np.digitize(line_set_data.NU, bin_edges, right=False) - 1
-        ls_mask = (line_strength <= s_max) & (ls_idxs > 0) & (ls_idxs < (self._data.shape[1]))
-    
-        for i in np.flatnonzero(ls_mask):
-            self.LINE_STRENGTH_SUM[ls_idxs[i]] += line_strength[i]
-            self.LSW_MEAN_LOWER_STATE_ENERGY[ls_idxs[i]] += (line_set_data.ELOWER[i]*line_strength[i])
-            self.SELF_BROADENING_LSW_PARAMS[:,ls_idxs[i]] += (line_set_data.SELF_BROADENING_PARAMS[:,i]*line_strength[i])
-            self.FOREIGN_BROADENING_LSW_PARAMS[:,ls_idxs[i]] += (line_set_data.FOREIGN_BROADENING_PARAMS[:,i]*line_strength[i])
-        
-        zero_mask = self._data[2]==0
-        self._data[3:, ~zero_mask] /= self._data[2:3, ~zero_mask] # divide by line strength sum to get "line strength weighted means" again
-        self._data[3:, zero_mask] = 0.0
-        
-        
-        self.s_min = s_max
-        
-        self._data.flags.writeable=False
-        self._data_hash = hash(bytes(self._data))
-        
-        line_set_data.remove_lines(ls_mask)
-        line_set_data.s_min = s_max
-        
-        assert not np.any(np.isnan(self._data)), "No data should be NAN when adding lines to PseudoContSpecData"
+            for i in np.flatnonzero(ls_mask):
+                self.LINE_STRENGTH_SUM[ls_idxs[i]] += line_strength[i]
+                self.LSW_MEAN_LOWER_STATE_ENERGY[ls_idxs[i]] += (line_set_data.ELOWER[i]*line_strength[i])
+                self.SELF_BROADENING_LSW_PARAMS[:,ls_idxs[i]] += (line_set_data.SELF_BROADENING_PARAMS[:,i]*line_strength[i])
+                self.FOREIGN_BROADENING_LSW_PARAMS[:,ls_idxs[i]] += (line_set_data.FOREIGN_BROADENING_PARAMS[:,i]*line_strength[i])
+            
+            zero_mask = self._data[2]==0
+            self._data[3:, ~zero_mask] /= self._data[2:3, ~zero_mask] # divide by line strength sum to get "line strength weighted means" again
+            self._data[3:, zero_mask] = 0.0
+            
+            
+            self.s_min = s_max
+            
+            self._data.flags.writeable=False
+            self._data_hash = hash(bytes(self._data))
+            
+            line_set_data.remove_masked_lines(ls_mask)
+            line_set_data.s_min = s_max
+            
+            assert not np.any(np.isnan(self._data)), "No data should be NAN when adding lines to PseudoContSpecData"
     
     def add_monochromatic_absorption(
         self,
@@ -1335,7 +1409,7 @@ class PseudoContSpecData:
         if out is None:
             out = np.zeros_like(wn_grid, dtype=float)
         
-        if not self.has_data: # Skip all calculation if no data present
+        if not self.has_data or self.is_null_data: # Skip all calculation if no data present or null data
             return out
         
         
@@ -1585,22 +1659,31 @@ class AnsDatabase:
             iso_id : int,
             wn_min : float, # Always wavenumber (cm^{-1})
             wn_max : float, # Always wavenumber (cm^{-1})
-            s_min : float = -1, # 
+            s_min : float = -1, # <0 - prioritise matching `t_ref`, 0 - prioritise lowest `s_min`, >0 - prioritise matching `s_min` and `t_str`
             temperature : float = 0, # Kelvin
             ambient_gasses : tuple[ans.enum.AmbientGasEnum,...] = (ans.enum.AmbientGasEnum.AIR,),
             refresh : bool = False,
     ) -> tuple[LineSetData, PseudoContinuumData]:
+        """
+        Get LineSetData and PseudoContinuumData for a single isotopologue.
+        """
 
         ld_instance = None
         
+        # CHECK CACHE: Get `ld_instance` from cache if possible
         if self.cache is not None:
             # build data group
             ld_cache_bucket = (self.LINE_DATABASE, 'line_data')
             ld_cache_identity = (mol_id, iso_id, s_min, temperature, *ambient_gasses)
             
             ld_instance = self.cache.get(ld_cache_bucket, ld_cache_identity, None)
+        # END CHECK CACHE
         
-        if refresh or ld_instance is None or not wn_range_is_within((wn_min, wn_max), ld_instance.req_wn_range):
+        if (
+            refresh 
+            or (ld_instance is None) 
+            or (not wn_range_is_within((wn_min, wn_max), ld_instance.req_wn_range))
+        ):
             # Get line set data. Returned `ls_instance.s_min` should be less than or equal to `s_min`, but accept larger values if no smaller ones are available
             ld_instance = self._ans_line_data_file.get_data(
                 mol_name = RadtranGasDescriptor(mol_id, iso_id).gas_name, 
@@ -1614,6 +1697,10 @@ class AnsDatabase:
             if self.cache is not None:
                 self.cache.set(ld_cache_bucket, ld_cache_identity, ld_instance)
     
+        # Optimisation: when looking up pseudo-continuum data, use more restrictive values based on the ones gotten from line data
+        s_min = ld_instance.s_min if s_min <= 0 else s_min # try to match to `ld_instance` if possible
+        temperature = ld_instance.t_str if ld_instance.t_str != 0 else temperature # try to match to `ld_instance` if possible
+    
         if wn_min == 0:
             wn_min = np.min(ld_instance.nu)
         if wn_max == np.inf:
@@ -1621,28 +1708,34 @@ class AnsDatabase:
     
         if self._ans_pseudo_continuum_file is None:
             pc_instance = AnsPseudoContinuumFile._get_null_data(
-                ld_instance.s_min,
-                ld_instance.t_ref,
-                ld_instance.p_ref,
-                (wn_min, wn_max),
-                len(ambient_gasses),
+                s_max = ld_instance.s_min,
+                t_cont = ld_instance.t_str,
+                p_cont = ld_instance.p_ref,
+                requested_wn_range = (wn_min, wn_max),
+                n_ambient_gasses = len(ambient_gasses),
             )
         else:
             pc_instance = None
             
+            # CHECK CACHE
             if self.cache is not None:
                 pc_cache_bucket = (self.CONTINUUM_DATABASE, 'pseudo_continuum')
-                pc_cache_identity = (mol_id, iso_id, ld_instance.s_min, ld_instance.t_ref, *ambient_gasses)
+                pc_cache_identity = (mol_id, iso_id, s_min, temperature, *ambient_gasses)
             
                 pc_instance = self.cache.get(pc_cache_bucket, pc_cache_identity, None)
+            # END CHECK CACHE
             
-            if refresh or pc_instance is None or not wn_range_is_within((wn_min, wn_max), pc_instance.req_wn_range):
+            if (
+                refresh 
+                or (pc_instance is None) 
+                or (not wn_range_is_within((wn_min, wn_max), pc_instance.req_wn_range))
+            ):
                 # Get continuum data. `pc_instance.s_min` should be less than or equal to `s_min`, if not satisfied return null data
                 pc_instance = self._ans_pseudo_continuum_file.get_data(
                         mol_name = RadtranGasDescriptor(mol_id, iso_id).gas_name,
                         local_iso_id = iso_id,
-                        temperature = ld_instance.t_ref, # try to match temperature to `ld_instance` if possible
-                        s_max = ld_instance.s_min if s_min <= 0 else s_min, # in special cases, match to `ld_instance`, otherwise use passed value
+                        temperature = temperature, 
+                        s_max = s_min, # in special cases, match to `ld_instance`, otherwise use passed value
                         s_max_null = ld_instance.s_min, # always match to `ld_instance` when returning null data
                         ambient_gasses = ambient_gasses,
                         requested_wn_range = (wn_min, wn_max),
@@ -1650,6 +1743,12 @@ class AnsDatabase:
                 _lgr.debug(f'{pc_instance=}')
                 if self.cache is not None:
                     self.cache.set(pc_cache_bucket, pc_cache_identity, pc_instance)
+        
+        if ld_instance.t_str != pc_instance.t_cont:
+            _lgr.warn(f'When fetching line data for {mol_id=} {iso_id=} {s_min=} {temperature=}, could not get line set data and pseudo-continuum data where line strengths were calculated at the same temperature ({ld_instance.t_str=} vs. {pc_instance.t_cont=}). This *may* mean some lines are not accounted for correctly.')
+        
+        if ld_instance.s_min > pc_instance.s_max:
+            _lgr.error(f'When fetching line data for {mol_id=} {iso_id=} {s_min=} {temperature=}, could not get a strenth limit for line set data that is identical to or less than pseudo-continuum strength limit ({ld_instance.s_min=} vs. {pc_instance.s_max=}). This *probably* means that some lines are not accounted for as there is a gap.')
         
         return ld_instance, pc_instance
     
@@ -1777,7 +1876,7 @@ class LineDataParams:
         )
 
 
-class LineData_0:
+class LineData_0(DumpStrMixin):
     def __init__(
             self,
             ID : int,
@@ -1807,9 +1906,10 @@ class LineData_0:
         self._mol_id_tpl : None | tuple[int,...] = None
         self._iso_id_tpl : None | tuple[tuple[int,...],...] = None
         self._params : LineDataParams = LineDataParams(ambient_gasses=(ambient_gasses,) if isinstance(ambient_gasses, ans.enum.AmbientGasEnum) else ambient_gasses)
-        self._params_fetched_lines_last = False
-        self._params_fetched_partition_last = False
-        self._combined_line_data = None
+        self._params_fetched_lines_last : bool = False
+        self._params_fetched_partition_last : bool = False
+        self._combined_line_data : None | CombinedLineSetSpecData = None
+        self._combined_line_data_hash_tpl : tuple[int,...] = tuple()
         
         # Public attrs from args
         self.ID = ID
@@ -1936,8 +2036,14 @@ class LineData_0:
     
     @property
     def combined_line_data(self) -> np.array:
-        if self._combined_line_data is None and self.line_data is not None:
+        if self.line_data is None:
+            raise RuntimeError('Cannot create `CombinedLineSetSpecData` when `line_data` is None')
+        
+        if self._combined_line_data is None or self._combined_line_data_hash_tpl != tuple(ld._data_hash for ld in self.line_data):
+            _lgr.debug("Have to create combined line data")
             self._combined_line_data = CombinedLineSetSpecData.create_from(self.line_data)
+        else:
+            _lgr.debug("Combined line data already exists, return saved version")
         return self._combined_line_data
     
     @property
@@ -2055,20 +2161,25 @@ class LineData_0:
             ld_pc_cache_identity = self.cache_identity()
             
             ld_pc_pairs = self.cache.get(ld_pc_cache_bucket, ld_pc_cache_identity, None)
-            if (
+            
+            if ld_pc_pairs is None: # retrieval from cache failed
+                retrieved_from_cache = False
+                
+            elif(
                 refresh 
-                or ld_pc_pairs is None 
                 or not all(wn_range_is_within((self._params.wn_min, self._params.wn_max), ld_pc_pair[0].req_wn_range) for ld_pc_pair in ld_pc_pairs)
-            ): # retrieval from cache failed
+            ):  # retrieval from cache worked, but recalc needs to happen anyway
                 retrieved_from_cache = False
                 
                 # When getting data again, request the superset of all wavenumbers requested
-                if ld_pc_pairs is not None:
-                    for ld_pc_pair in ld_pc_pairs:
-                        self._params.wn_min = self._params.wn_min if self._params.wn_min <= ld_pc_pair[0].req_wn_range[0] else ld_pc_pair[0].req_wn_range[0]
-                        self._params.wn_max = self._params.wn_max if self._params.wn_max >= ld_pc_pair[0].req_wn_range[1] else ld_pc_pair[0].req_wn_range[1]
-            else:
+                for ld_pc_pair in ld_pc_pairs:
+                    self._params.wn_min = self._params.wn_min if self._params.wn_min <= ld_pc_pair[0].req_wn_range[0] else ld_pc_pair[0].req_wn_range[0]
+                    self._params.wn_max = self._params.wn_max if self._params.wn_max >= ld_pc_pair[0].req_wn_range[1] else ld_pc_pair[0].req_wn_range[1]
+            
+            else: # retrieval from cache succeeded
                 retrieved_from_cache = True
+                self.line_data = ld_pc_pairs[0]
+                self.continuum_data = ld_pc_pairs[1]
 
 
         if not retrieved_from_cache:
@@ -2092,29 +2203,99 @@ class LineData_0:
             # as any instance of LineData_0 only everh as one molecule
             
             for i, ((mol_id, iso_id), line_data, cont_data) in enumerate(id_line_cont_triplet):
-                #print(f'DEBUG: {i=} {mol_id=} {iso_id=} {line_data.s_min=} {cont_data.s_max=}')
                 
                 self.line_data[i] = LineSetSpecData.create_from(mol_id, iso_id, self._params.ambient_gasses, line_data, cache=self.cache)
+                if self.line_data[i].s_min > 0 and self.line_data[i].t_str > 0: # Remove weak lines
+                    self.line_data[i].remove_weak_lines_at_t_str(self.partition_fn_data[i], target_t_str = self.line_data[i].t_str, target_s_min = self.line_data[i].s_min)
                 self.continuum_data[i] = PseudoContSpecData.create_from(mol_id, iso_id, self._params.ambient_gasses, cont_data, cache=self.cache)
         
                 #print(f'DEBUG: {self._params.s_min=} {self.line_data[i].s_min=} {self.continuum_data[i].s_min=}')
         
                 # If we need to, add more lines into the continuum so that we always have the requested `s_min` for both the line set data and continuum data.
-                if (self._params.s_min > self.line_data[i].s_min):
-                    if (self._params.s_min > self.continuum_data[i].s_min):
-                        #print('DEBUG: Adding lines')
+                
+                # Warn user if temperature at which line strengths were calculated and temperature at which continuum was calculated are not identical
+                if (self.line_data[i].t_str != self.continuum_data[i].t_cont):
+                    _lgr.warn(f'{i}^th Line data ({self.line_data[i].rt_gas_desc}) `t_str` ({self.line_data[i].t_str}) is not equal to than corresponding continuum data `t_cont` ({self.continuum_data[i].t_cont}). This implies they were not meant to be used together, they *may* not behave as expected, and there *may* be gaps in the absorption lines.')
+                
+                
+                if (self._params.s_min == self.line_data[i].s_min) and (self._params.s_min == self.line_data[i].s_min): # we have the requested `s_min`, no need to move lines around
+                    continue
+                else:
+                    # Warn about `s_min` mismatch
+                    if (self._params.s_min != self.line_data[i].s_min):
+                        _lgr.warn(f'{i}^th Line data ({self.line_data[i].rt_gas_desc}) `s_min` ({self.line_data[i].s_min}) is not equal to requested `s_min` ({self._params.s_min}). This *may* mean the absorption spectra will not behave as expected.')
+                    
+                    if (self._params.s_min != self.continuum_data[i].s_min):
+                        _lgr.warn(f'{i}^th Continuum data ({self.continuum_data[i].rt_gas_desc}) `s_min` ({self.continuum_data[i].s_min}) is not equal to requested `s_min` ({self._params.s_min}). This *may* mean the absorption spectra will not behave as expected.')
+                    
+                    # Deal with situations where mismatched `s_min` is salvagable
+                    if (self._params.s_min > self.line_data[i].s_min) and (self._params.s_min > self.continuum_data[i].s_min):
+                        _lgr.warn(f'{i}^th Line data ({self.line_data[i].rt_gas_desc}) `s_min` ({self.line_data[i].s_min}) and {i}^th Continuum data ({self.continuum_data[i].rt_gas_desc}) `s_min` ({self.continuum_data[i].s_min}) are both smaller than requested `s_min` ({self._params.s_min}).')
                         
-                        self.continuum_data[i].add_lines(
-                            self.line_data[i],
-                            self.partition_fn_data[i],
-                            self._params.s_min
-                        )
-                    elif (self._params.s_min < self.continuum_data[i].s_min):
-                        raise RuntimeError(f'Have retrieved continuum data that has a larger `s_min` ({self.continuum_data[i].s_min=}) than requested ({self._params.s_min=}). This is not allowed as it can lead to double-counting of absorption lines.')
-        
-        if self.cache is not None:
-            # Store result in cache
-            self.cache.set(ld_pc_cache_bucket, ld_pc_cache_identity, (self.line_data, self.continuum_data))
+                        if (self.line_data[i].s_min > self.continuum_data[i].s_min):
+                            _lgr.error(f'{i}^th Line data ({self.line_data[i].rt_gas_desc}) `s_min` ({self.line_data[i].s_min}) is larger than {i}^th Continuum data ({self.continuum_data[i].rt_gas_desc}) `s_min` ({self.continuum_data[i].s_min}). Therefore there *will* be a gap in the absorption lines, this *may* not be a problem *if you expect it*. Will move lines from `line data` to `continuum data` to meet requested `s_min` ({self._params.s_min}) as best as we can')
+                            self.continuum_data[i].add_lines(
+                                self.line_data[i],
+                                self.partition_fn_data[i],
+                                self._params.s_min
+                            )
+                        
+                        elif (self.line_data[i].s_min < self.continuum_data[i].s_min):
+                            _lgr.warn(f'{i}^th Line data ({self.line_data[i].rt_gas_desc}) `s_min` ({self.line_data[i].s_min}) is smaller than corresponding continuum data `s_min` ({self.continuum_data[i].s_min}). This implies they were not meant to be used together and *may* not behave as expected. Will drop lines below continuum `s_min`, then move lines from `line data` to `continuum data` to meet requested `s_min` ({self._params.s_min}).')
+                            self.line_data[i].remove_weak_lines_at_t_str(self.partition_fn_data[i], target_t_str = self.continuum_data[i].t_cont, target_s_min = self.continuum_data[i].s_min)
+                            self.continuum_data[i].add_lines(
+                                self.line_data[i],
+                                self.partition_fn_data[i],
+                                self._params.s_min
+                            )
+                            
+                        else: # self.line_data[i].s_min == self.continuum_data[i].s_min
+                            _lgr.warn(f'{i}^th Line data and Continuum data ({self.line_data[i].rt_gas_desc}) `s_min` ({self.line_data[i].s_min}) are equal. Will move lines from `line data` to `continuum data` to meet requested `s_min` ({self._params.s_min}).')
+                            self.continuum_data[i].add_lines(
+                                self.line_data[i],
+                                self.partition_fn_data[i],
+                                self._params.s_min
+                            )
+                        
+                    elif (self.line_data[i].s_min > self._params.s_min) and (self._params.s_min > self.continuum_data[i].s_min):
+                        _lgr.error(f'{i}^th Line data ({self.line_data[i].rt_gas_desc}) `s_min` ({self.line_data[i].s_min}) is larger than requested `s_min` ({self._params.s_min}), {i}^th Continuum data ({self.continuum_data[i].rt_gas_desc}) `s_min` ({self.continuum_data[i].s_min}) is smaller than requested `s_min` ({self._params.s_min}). There *will* be a gap in the absorption lines, this *may* not be a problem *if you expect it*. This means requested `s_min` *is not satisfied*.')
+                    
+                    elif (self._params.s_min > self.line_data[i].s_min) and (self.continuum_data[i].s_min > self._params.s_min):
+                        _lgr.error(f'{i}^th Line data ({self.line_data[i].rt_gas_desc}) `s_min` ({self.line_data[i].s_min}) is smaller than requested `s_min` ({self._params.s_min}), {i}^th Continuum data ({self.continuum_data[i].rt_gas_desc}) `s_min` ({self.continuum_data[i].s_min}) is larger than requested `s_min` ({self._params.s_min}). Will drop lines from `line data` until it has the same `s_min` as continuum data. This means requested `s_min` *is not satisfied*.')
+                        self.line_data[i].remove_weak_lines_at_t_str(self.partition_fn_data[i], target_t_str = self.continuum_data[i].t_cont, target_s_min = self.continuum_data[i].s_min)
+                    
+                    elif (self.line_data[i].s_min > self._params.s_min) and (self.continuum_data[i].s_min > self._params.s_min):
+                        _lgr.error(f'{i}^th Line data ({self.line_data[i].rt_gas_desc}) `s_min` ({self.line_data[i].s_min}) and {i}^th Continuum data ({self.continuum_data[i].rt_gas_desc}) `s_min` ({self.continuum_data[i].s_min}) are both larger than requested `s_min` ({self._params.s_min}). This means requested `s_min` *is not satisfied*.')
+                    
+                        if (self.line_data[i].s_min > self.continuum_data[i].s_min):
+                            _lgr.error(f'{i}^th Line data ({self.line_data[i].rt_gas_desc}) `s_min` ({self.line_data[i].s_min}) is larger than {i}^th Continuum data ({self.continuum_data[i].rt_gas_desc}) `s_min` ({self.continuum_data[i].s_min}). Therefore there *will* be a gap in the absorption lines, this *may* not be a problem *if you expect it*. This means requested `s_min` *is not satisfied*.')
+                            self.continuum_data[i].add_lines(
+                                self.line_data[i],
+                                self.partition_fn_data[i],
+                                self._params.s_min
+                            )
+                        
+                        elif (self.line_data[i].s_min < self.continuum_data[i].s_min):
+                            _lgr.error(f'{i}^th Line data ({self.line_data[i].rt_gas_desc}) `s_min` ({self.line_data[i].s_min}) is smaller than corresponding continuum data `s_min` ({self.continuum_data[i].s_min}). This implies they were not meant to be used together and *may* not behave as expected. Will drop lines below continuum `s_min` to remove any double counting. This means requested `s_min` *is not satisfied*.')
+                            self.line_data[i].remove_weak_lines_at_t_str(self.partition_fn_data[i], target_t_str = self.continuum_data[i].t_cont, target_s_min = self.continuum_data[i].s_min)
+                            self.continuum_data[i].add_lines(
+                                self.line_data[i],
+                                self.partition_fn_data[i],
+                                self._params.s_min
+                            )
+                            
+                        else: # self.line_data[i].s_min == self.continuum_data[i].s_min
+                            _lgr.error(f'{i}^th Line data and Continuum data ({self.line_data[i].rt_gas_desc}) `s_min` ({self.line_data[i].s_min}) are equal. This means requested `s_min` *is not* satisfied.')
+                            self.continuum_data[i].add_lines(
+                                self.line_data[i],
+                                self.partition_fn_data[i],
+                                self._params.s_min
+                            )
+                    
+                    
+            if self.cache is not None:
+                # Store result in cache
+                self.cache.set(ld_pc_cache_bucket, ld_pc_cache_identity, (self.line_data, self.continuum_data))
         
         # Remember that we used these parameters to fetch the last lot of linedata
         self._params_fetched_lines_last = True
@@ -2313,10 +2494,8 @@ class LineData_0:
         
         # Create default arrays
         if out is None:
-            result = np.zeros_like(wave_grid, dtype=float)
-            out = result[...]
-        else:
-            result = out[...]
+            out = np.zeros_like(wave_grid, dtype=float)
+        result = out.view()
         
         if store is None:
             store = np.zeros((4, self.max_lines_or_bins), dtype=float)
@@ -2473,7 +2652,7 @@ class LineData_0:
             line_style_kw : dict[str,Any] = {},
             ax_style_kw : dict[str,Any] = {},
             legend_style_kw : dict[str,Any] = {},
-    ) -> None:
+    ) -> mpl.figure.Figure:
         """
         Create diagnostic plots of the line data.
         
@@ -2636,6 +2815,7 @@ class LineData_0:
             ax.set(**ax_style_defaults)
 
         plt.tight_layout()
+        return f
 
     def plot_continuumdata(
             self, 
@@ -2644,7 +2824,7 @@ class LineData_0:
             line_style_kw : dict[str,Any] = {},
             ax_style_kw : dict[str,Any] = {},
             legend_style_kw : dict[str,Any] = {},
-    ) -> None:
+    ) -> mpl.figure.Figure:
         """
         Create diagnostic plots of the line data.
         
@@ -2848,6 +3028,7 @@ class LineData_0:
             ax.set_xlabel('Wavenumber (cm$^{-1}$)')
             ax.set_ylabel('Line strength (cm$^{-1}$ / (molec cm$^{-2}$))')
             ax.set(**ax_style_defaults)
+        return f
 
 
 

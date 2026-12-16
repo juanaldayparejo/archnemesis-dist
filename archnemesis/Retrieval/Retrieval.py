@@ -7,6 +7,7 @@ import contextlib
 import inspect 
 import copy
 import shutil
+import datetime as dt
 
 
 import numpy as np
@@ -32,9 +33,12 @@ from .plotter import (
 	OptimalEstimationPlotter,
 )
 
+from archnemesis._DumpStrMixin import DumpStrMixin
+
 import archnemesis.cfg.logs as logging
 _lgr = logging.getLogger("archnemesis.Retrieval.Retrieval")
 _lgr.setLevel(logging.INFO)
+#_lgr.setLevel(logging.DEBUG)
 
 
 if TYPE_CHECKING:
@@ -116,7 +120,7 @@ class RetrievalData:
 
 
 @dc.dataclass(slots=True)
-class Retrieval:
+class Retrieval(DumpStrMixin):
 	"""
 	Holds all the data required to specify an ArchNemesis model, plus methods to operate on that data.
 	"""
@@ -143,16 +147,17 @@ class Retrieval:
 	
 
 	def __repr__(self)->str:
-		return f'Retrieval(working_directory={self.working_directory}, runname={self.runname}, filetype={self._filetype})'
+		return f'Retrieval(working_directory={self.working_directory}, runname={self.runname}, filetype={self._filetype}, nemeisSO={self.nemesisSO}, nemesisL={self.nemesisL}, nemesisdisc={self.nemesisdisc}, nemesisPT={self.nemesisPT}, nemesisC={self.nemesisC})'
+	
 	
 	## Static Helpers ##
 	
 	@staticmethod
 	def set_log_level(log_level : int) -> None:
 		"""
-		Sets the log level for `archnemesis` to `log_level`.
-		
-		E.g. `retrieval.set_log_leve(logging.DEBUG)`
+			Sets the log level for `archnemesis` to `log_level`.
+			
+			E.g. `retrieval.set_log_level(logging.DEBUG)`
 		"""
 		_lgr.setLevel(log_level)
 	
@@ -171,7 +176,7 @@ class Retrieval:
 			runname : str,
 			path_redirects : tuple[redirect_file_access.Redirector] = tuple(),
 			lazy_load = True,
-		) -> Self:
+	) -> Self:
 		
 		instance = cls(
 			runname,
@@ -192,7 +197,7 @@ class Retrieval:
 			runname : str,
 			path_redirects : tuple[redirect_file_access.Redirector] = tuple(),
 			lazy_load=True,
-		)-> Self:
+	)-> Self:
 		
 		instance = cls(
 			runname,
@@ -213,9 +218,9 @@ class Retrieval:
 			fpath : str,
 			path_redirects : tuple[redirect_file_access.Redirector] = tuple(),
 			lazy_load = True,
-		) -> Self:
+	) -> Self:
 		"""
-		Creates a retrieval instance from the specified file
+			Creates a retrieval instance from the specified file
 		"""
 		fpath = os.path.abspath(str(fpath))
 		
@@ -256,9 +261,9 @@ class Retrieval:
 			runname_path : str, # e.g. ".../some/dir/runname" ends in a runname not in an actual file
 			path_redirects : tuple[redirect_file_access.Redirector] = tuple(),
 			lazy_load = True,
-		) -> Self:
+	) -> Self:
 		"""
-		Creates a retrieval instance from the specified file
+			Creates a retrieval instance from the specified file
 		"""	
 		dirname = os.path.dirname(runname_path)
 		runname = runname_path.rsplit(os.sep, maxsplit=1)[1]
@@ -305,9 +310,9 @@ class Retrieval:
 			dir_path : str,
 			path_redirects : tuple[redirect_file_access.Redirector] = tuple(),
 			lazy_load = True
-		) -> Self:
+	) -> Self:
 		"""
-		Creates a retrieval instance from the specified directory, attempts to find the correct files, can fail and raise a FileNotFoundError
+			Creates a retrieval instance from the specified directory, attempts to find the correct files, can fail and raise a FileNotFoundError
 		"""
 		if not os.path.exists(dir_path):
 			raise FileNotFoundError(f'the directory "{dir_path}" does not exist')
@@ -352,7 +357,7 @@ class Retrieval:
 			path : Path,
 			path_redirects : tuple[redirect_file_access.Redirector] = tuple(),
 			lazy_load = True
-		) -> Self:
+	) -> Self:
 		if not path.exists(): # Assume ends in a runname
 			retrieval = Retrieval.from_runname(str(path), path_redirects, lazy_load)
 		elif path.is_file():
@@ -365,11 +370,11 @@ class Retrieval:
 	
 	@classmethod
 	def copy(
-			cls, 
-			other : Self, 
-		) -> Self:
+		cls, 
+		other : Self, 
+	) -> Self:
 		"""
-		Make a complete copy of the instance
+			Make a complete copy of the instance
 		"""
 		instance = copy.deepcopy(other)
 		return instance
@@ -384,7 +389,8 @@ class Retrieval:
 			_lgr.info(f'Loading ArchNemesis data for {self}')
 			self._load_data()
 		else:
-			_lgr.debug(f'ArchNemesis data for {self} already loaded')
+			pass
+			#_lgr.debug(f'ArchNemesis data for {self} already loaded')
 		return self
 	
 	def _load_data(self) -> None:
@@ -431,10 +437,12 @@ class Retrieval:
 				RetrievalEngine,
 			)
 		
+		# NOTE: Possibly move this into a different method.
+		_lgr.info('Checking the retrieval after reading HDF5 file for any inconsistencies...')
 		if self._data is None:
 			raise RuntimeError('Could not open RetrievalData from HDF5 file')
 		
-		"""
+		
 		#Checking if retrieved parameters are available
 		retrieved_values_valid = True
 		retrieved_params = RetrievedParams(*ans.read_retparam_hdf5(self.runname))
@@ -510,7 +518,7 @@ class Retrieval:
 				
 				self._data.Variables.XN[...] = np.where(self._data.Variables.LX==1, sv_log, retrieved_state_vector_values)
 				np.fill_diagonal(self._data.Variables.SX, np.where(self._data.Variables.LX==1, se_frac, retrieved_error_values)**2)
-		"""
+		
 		return
 	
 	
@@ -554,12 +562,8 @@ class Retrieval:
 		_lgr.debug('Determine validity of loaded self.RetrievalEngine, check lengths of arrays and values of apriori state vector')
 		
 		# Check state vector is consistent
-		#retrieved_values_valid = self.RetrievalEngine.NX == self.Variables.NX
-		if self.RetrievalEngine.KK is not None:
-			retrieved_values_valid = True
-		else:
-			retrieved_values_valid = False
-
+		retrieved_values_valid = self.RetrievalEngine.NX == self.Variables.NX
+		
 
 		if not retrieved_values_valid:
 			_lgr.warning(f'Stored apriori state vector has different length than found from *.apr file, {self.RetrievalEngine.NX=} {self.Variables.NX=}')
@@ -587,45 +591,55 @@ class Retrieval:
 		
 		# 
 		if not retrieved_values_valid:
-			_lgr.warning('Optimal estimation setup is out-of-sync with the current Retrieval. Removing retrieved arrays and updating apriori arrays.')
-			# Remove all retrieved arrays as they are invalid for the current setup
-			# self.Variables
-			self.RetrievalEngine.XN = None
-			self.RetrievalEngine.ST = None
-			self.RetrievalEngine.KK = None
-			self.RetrievalEngine.AA = None
-			self.RetrievalEngine.DD = None
-			# self.Measurement
-			self.RetrievalEngine.YN = None
+			if isinstance(self.RetrievalEngine, ans.OptimalEstimation_0):
+				_lgr.warning('Optimal estimation setup is out-of-sync with the current Retrieval. Removing retrieved arrays and updating apriori arrays.')
+				# Remove all retrieved arrays as they are invalid for the current setup
+				# self.Variables
+				self.RetrievalEngine.XN = None
+				self.RetrievalEngine.ST = None
+				self.RetrievalEngine.KK = None
+				self.RetrievalEngine.AA = None
+				self.RetrievalEngine.DD = None
+				# self.Measurement
+				self.RetrievalEngine.YN = None
+				
+				# Update apriori arrays to match
+				# self.Variables
+				self.RetrievalEngine.XA = np.array(self.Variables.XA)
+				self.RetrievalEngine.SA = np.array(self.Variables.SA)
+				# self.Measurement
+				self.RetrievalEngine.Y = self.Measurement.Y
+				self.RetrievalEngine.SE = self.Measurement.SE
+				
+				
+				# Update state vector size to match
+				# self.Variables
+				self.RetrievalEngine.NX = self.Variables.NX
+				# self.Measurement
+				self.RetrievalEngine.NY = self.Measurement.NY
 			
-			# Update apriori arrays to match
-			# self.Variables
-			self.RetrievalEngine.XA = np.array(self.Variables.XA)
-			self.RetrievalEngine.SA = np.array(self.Variables.SA)
-			# self.Measurement
-			self.RetrievalEngine.Y = self.Measurement.Y
-			self.RetrievalEngine.SE = self.Measurement.SE
-			
-			
-			# Update state vector size to match
-			# self.Variables
-			self.RetrievalEngine.NX = self.Variables.NX
-			# self.Measurement
-			self.RetrievalEngine.NY = self.Measurement.NY
+			elif isinstance(self.RetrievalEngine, ans.NestedSampling_0):
+				_lgr.warning('Nested sampling setup is out-of-sync with the current Retrieval. Removing retrieved arrays and updating apriori arrays.')
+				raise NotImplementedError('Nested Sampling is not implemented in Retrieval class yet')
 		
 		else:
-			_lgr.info('Optimal estimation setup is in-sync with the current Retrieval.')
-			if (
-					(self.RetrievalEngine.YN is not None) 
-					and (
-						(not hasattr(self.RetrievalEngine, 'PHI'))
-						or (not hasattr(self.RetrievalEngine, 'CHISQ'))
-					)
-				):
-					self.RetrievalEngine.calc_phiret()
+			if isinstance(self.RetrievalEngine, ans.OptimalEstimation_0):
+				_lgr.info('Optimal estimation setup is in-sync with the current Retrieval.')
+				if (
+						(self.RetrievalEngine.YN is not None) 
+						and (
+							(not hasattr(self.RetrievalEngine, 'PHI'))
+							or (not hasattr(self.RetrievalEngine, 'CHISQ'))
+						)
+					):
+						self.RetrievalEngine.calc_phiret()
+			
+			elif isinstance(self.RetrievalEngine, ans.NestedSampling_0):
+				_lgr.info('Nested sampling setup is in-sync with the current Retrieval.')
+				raise NotImplementedError('Nested Sampling is not implemented in Retrieval class yet')
 		
 		
-		if retrieved_values_valid and self.RetrievalEngine.YN is not None:
+		if retrieved_values_valid and isinstance(self.RetrievalEngine, ans.OptimalEstimation_0) and self.RetrievalEngine.YN is not None:
 			# We can assume that the retrieved spectra is ok to use if we have gotten here and still have a retrieved spectra
 			_lgr.info('Setting self.Measurement.SPECMOD to retrieved spectra')
 			if self.Measurement.SPECMOD is None:
@@ -773,11 +787,12 @@ class Retrieval:
 
 
 	@property
-	def RetrievalEngine(self) -> ans.OptimalEstimation_0:
+	def RetrievalEngine(self) -> ans.OptimalEstimation_0 | ans.NestedSampling_0:
 		return self.load(reload=False)._data.RetrievalEngine
 
 	@RetrievalEngine.setter
-	def RetrievalEngine(self, value : ans.OptimalEstimation_0) -> None:
+	def RetrievalEngine(self, value : ans.OptimalEstimation_0 | ans.NestedSampling_0) -> None:
+		assert isinstance(value, (ans.OptimalEstimation_0, ans.NestedSampling_0)), "Must set Retrieval.RetrievalEngine to an instance of OptimalEstimation_0 or NestedSampling_0"
 		self.load(reload=False)._data.RetrievalEngine = value
 
 
@@ -868,7 +883,7 @@ class Retrieval:
 	## Private Methods ##
 	###################################################################################################
 	
-	def _get_forward_model_instance(self, IGEOM : int = None, IAV : int = None, new : bool = False):
+	def _get_forward_model_instance(self, IGEOM : int = None, IAV : int = None, new : bool = False, n_cores : int = 1):
 		if new or self._cached_forward_model_instance is None:
 			self._cached_forward_model_instance = ans.ForwardModel_0(
 				runname = self.runname, 
@@ -882,6 +897,7 @@ class Retrieval:
 				Layer = self.Layer,
 				Variables = self.Variables,
 				Telluric = self.Telluric,
+				NCores = n_cores
 			)
 			
 			with redirect_file_access.using(*self._path_redirects):
@@ -889,8 +905,11 @@ class Retrieval:
 		
 		return self._cached_forward_model_instance
 	
+	def _set_forward_model_instance(self, forward_model_instance : ans.ForwardModel_0):
+		self._cached_forward_model_instance = forward_model_instance
+	
 	def _set_optimal_estimation_setup_from_measurement(self):
-		
+		assert isinstance(self.RetrievalEngine, ans.OptimalEstimation_0), "Retrieval.RetrievalEngine must be an OptimalEstimation_0 instance"
 		self.RetrievalEngine.NY = self.Measurement.NY
 		
 		if self.Measurement.Y is not None:
@@ -904,6 +923,7 @@ class Retrieval:
 				self.RetrievalEngine.YN[ik:ik+self.Measurement.NCONV[igeom]] = self.Measurement.SPECMOD[0:self.Measurement.NCONV[igeom],igeom]
 	
 	def _set_optimal_estimation_setup_from_variables(self, variables : None | ans.Variables_0 = None):
+		assert isinstance(self.RetrievalEngine, ans.OptimalEstimation_0), "Retrieval.RetrievalEngine must be an OptimalEstimation_0 instance"
 		if variables is None:
 			variables = self.Variables
 		
@@ -913,6 +933,24 @@ class Retrieval:
 		self.RetrievalEngine.edit_SA(variables.SA)
 		self.RetrievalEngine.ST = variables.SX
 	
+	def _update_modelled_spectra_from_retrival_engine(self):
+		# Extracting the best-fit spectra
+		modelled_spectra = np.zeros_like(self.Measurement.MEAS)
+		
+		if isinstance(self.RetrievalEngine, ans.OptimalEstimation_0):
+			ix = 0
+			for i in range(self.Measurement.NGEOM):
+				modelled_spectra[0:self.Measurement.NCONV[i],i] = self.RetrievalEngine.YN[ix:ix+self.Measurement.NCONV[i]]
+				ix += self.Measurement.NCONV[i]
+		
+		elif isinstance(self.RetrievalEngine, ans.NestedSampling_0):
+			raise NotImplementedError('Nested sampling is not implmented for Retrieval class yet')
+		
+		else:
+			raise RuntimeError(f'Unknown retrieval engine type {type(self.RetrievalEngine)}')
+		
+		# Updating the best-fit in the Measurement class
+		self.Measurement.edit_SPECMOD(modelled_spectra)
 	
 	## Public Methods ##
 	@contextlib.contextmanager
@@ -949,7 +987,9 @@ class Retrieval:
 				components.append(field.name)
 		
 		
-		component_writers = dict()
+		component_writers = {
+			'Files' : [ans.Files.write_inp],
+		}
 		for component in components:
 			component_obj = getattr(self, component)
 			component_writers[component] = []
@@ -959,6 +999,7 @@ class Retrieval:
 			for method_name, method in all_methods_of_component:
 				if method_name.startswith('write_'):
 					component_writers[component].append(method)
+					_lgr.debug(f'Found writer method "{component_obj.__class__.__name__}.{method_name}"')
 		
 		# Make sure we are in the correct directory to write the files
 		with self.working_directory_context():
@@ -980,25 +1021,45 @@ class Retrieval:
 				return
 			
 			if filetype is ArchNemesisFileTypeEnum.LEGACY:
-				# only want write_hdf5 methods
+				# do not want write_hdf5 methods
 				for component, component_writers in component_writers.items():
 					for component_writer in component_writers:
 						match (component_writer.__name__):
 							case "write_hdf5" |"write_input_hdf5" | "write_output_hdf5" | "write_table_hdf5" | "write_ciatable_hdf5": # don't use HDF5 writers
+								_lgr.debug(f'Not calling HDF5 writer "{component_writer.__name__}"')
 								continue
 							case "write_phase" | "write_solar_file": # skip these for now
+								_lgr.debug(f'Skipping "{component_writer.__name__}"')
 								continue
+							case "write_inp":
+								_lgr.debug(f'Calling "{component_writer.__name__}"')
+								component_writer(
+									self.runname,
+									self.Measurement.ISPACE,
+									self.Scatter.ISCAT,
+									self.Spectroscopy.ILBL,
+									self.Measurement.WOFF,
+									self.RetrievalEngine.NITER,
+									self.RetrievalEngine.PHILIMIT,
+									1, # NSPEC, this seems to be unused
+									1, # IOFF, this seems to be unused
+									self.RetrievalEngine.LIN,
+									-1, # IFORM, some sort of formatting number, -1 is default
+								)
 							case "write_xsc" | "write_sol" | "write_hap" | "write_sur": # these need the run name
-								_lgr.debug(f'Calling "{component_writer}"')
+								_lgr.debug(f'Calling "{component_writer.__name__}"')
 								component_writer(self.runname)
 							case "write_cov" :
+								_lgr.debug(f'Calling "{component_writer.__name__}"')
 								component_writer(self.runname, self.Variables, NPRO=self.Atmosphere.NP)
 							case "write_mre" :
+								_lgr.debug(f'Calling "{component_writer.__name__}"')
 								component_writer(self.runname, self.Variables, self.Measurement)
 							case "write_raw" :
+								_lgr.debug(f'Calling "{component_writer.__name__}"')
 								component_writer(self.runname, self.Variables, self.Atmosphere)
 							case _:
-								_lgr.debug(f'Calling "{component_writer}"')
+								_lgr.debug(f'Calling "{component_writer.__name__}"')
 								component_writer()
 				return
 			else:
@@ -1153,37 +1214,39 @@ class Retrieval:
 
 	##################################################################################################
 
-	def run_forward_model(self, 
-						  apriori : bool = False,
-						  include_tau_gas : bool = True,
-						  include_tau_dust : bool = True,
-						  include_tau_cia : bool = True,
-						  include_telluric : bool = True,
-						):
+	def run_forward_model(
+			self, 
+			apriori : bool = False,
+			include_tau_gas : bool = True,
+			include_tau_dust : bool = True,
+			include_tau_cia : bool = True,
+			include_telluric : bool = True,
+	) -> np.ndarray: # [NCONV, NGEOM]
 		"""
-		Run a forward model simulation
+			Run a forward model simulation
 
-		Optional Parameters
-		-------------------
+			Optional Parameters
+			-------------------
 
-		apriori : bool
-			If True, it will set the state vector parameters to the a priori parameters
+			apriori : bool
+				If True, it will set the state vector parameters to the a priori parameters
 
-		include_tau_gas : bool
-			If False, it will not add any opacity contributions from gases
+			include_tau_gas : bool
+				If False, it will not add any opacity contributions from gases
 
-		include_tau_dust : bool
-			If False, it will not add any opacity contributions from aerosols
+			include_tau_dust : bool
+				If False, it will not add any opacity contributions from aerosols
 
-		include_tau_cia : bool
-			If False, it will not add any opacity contributions from CIA absorption
+			include_tau_cia : bool
+				If False, it will not add any opacity contributions from CIA absorption
 
-		Returns
-		-----------
+			Returns
+			-----------
 
-		self.Measurement.SPECMOD : ndarray (NCONV,NGEOM)
-			Modelled spectrum
+			self.Measurement.SPECMOD : ndarray (NCONV,NGEOM)
+				Modelled spectrum
 		"""
+		dt_start = dt.datetime.now()
 		if self.has_modelled_spectra():
 			_lgr.warning(f"Retrieval(runname={self.runname}) already has a modelled spectra, running the forward model will overwrite the current value")
 	
@@ -1232,33 +1295,41 @@ class Retrieval:
 		self._set_optimal_estimation_setup_from_measurement()
 		self._set_optimal_estimation_setup_from_variables(forward_model_instance.Variables)
 		
+		dt_end = dt.datetime.now()
+		_lgr.info(f'Forward model calculation completed, took {dt_end - dt_start}')
 		return modelled_spectra
 	
 	##################################################################################################
 
-	def run_forward_model_gas_contributions(self, 
-												apriori : bool = False,
-												include_telluric = True,
-											):
+	def run_forward_model_gas_contributions(
+			self, 
+			apriori : bool = False,
+			include_telluric = True,
+	) -> tuple[np.ndarray, np.ndarray, np.ndarray]: # [NCONV, NGEOM], [NCONV, NGEOM, NGAS], [NCONV, NGEOM]
 		"""
-		Run a calculation of the forward model including the contribution of each gas
-		in the Spectroscopy class independently
+			Run a calculation of the forward model including the contribution of each gas
+			in the Spectroscopy class independently
 
-		Optional Parameters
-		-------------------
+			Optional Parameters
+			-------------------
 
-		apriori : bool
-			If True, it will set the state vector parameters to the a priori parameters
+			apriori : bool
+				If True, it will set the state vector parameters to the a priori parameters
 
-		include_telluric : bool
-			If True, it will also include the telluric absorption
+			include_telluric : bool
+				If True, it will also include the telluric absorption
 
-		Returns
-		-----------
+			Returns
+			-----------
 
-		SPECONV : ndarray (NCONV,NGEOM,NGAS)
-			Modelled spectrum for each gas
-
+			SPECONV : ndarray (NCONV,NGEOM)
+				Modelled spectrum for all gasses
+			
+			SPECONV_GAS : ndarray (NCONV,NGEOM,NGAS)
+				Modelled spectrum for each gas
+			
+			SPECONV_noGAS : ndarray (NCONV,NGEOM)
+				Modelled spectrum without gasses
 		"""
 		if self.has_modelled_spectra():
 			_lgr.warning(f"Retrieval(runname={self.runname}) already has a modelled spectra, running the forward model will overwrite the current value")
@@ -1275,8 +1346,8 @@ class Retrieval:
 			Telluric_Spectroscopy = copy.deepcopy(forward_model_instance.Telluric.Spectroscopy)
 			forward_model_instance.Telluric.Spectroscopy = None
 
-		_lgr.info(f".................................................................")
-		_lgr.info(f"Running forward model with all gas contributions")
+		_lgr.info(".................................................................")
+		_lgr.info("Running forward model with all gas contributions")
 
 		#Selecting the forward model type
 		nemesis_method = forward_model_instance.select_nemesis_fm(
@@ -1296,10 +1367,16 @@ class Retrieval:
 		#Saving the reference spectroscopy including all gases
 		Spectroscopy_ref = copy.deepcopy(forward_model_instance.Spectroscopy)
 
-		SPECONV_GAS = np.zeros((forward_model_instance.Measurement.NCONV.max(),forward_model_instance.Measurement.NGEOM,forward_model_instance.Spectroscopy.NGAS))
+		SPECONV_GAS = np.zeros(
+			(
+				forward_model_instance.Measurement.NCONV.max(),
+				forward_model_instance.Measurement.NGEOM,
+				forward_model_instance.Spectroscopy.NGAS
+			)
+		)
 		for igas in range(Spectroscopy_ref.NGAS):
 
-			_lgr.info(f".................................................................")
+			_lgr.info( ".................................................................")
 			_lgr.info(f"Running forward model for gas {igas+1} of {Spectroscopy_ref.NGAS}")
 			if((Spectroscopy_ref.ILBL == 0) or (Spectroscopy_ref.ILBL == 2)):
 				forward_model_instance.Spectroscopy.NGAS = 1
@@ -1321,8 +1398,8 @@ class Retrieval:
 				with redirect_file_access.using(*self._path_redirects):
 					SPECONV_GAS[:,:,igas] = nemesis_method()
 		
-		_lgr.info(f".................................................................")
-		_lgr.info(f"Running forward model with no gas contributions")
+		_lgr.info(".................................................................")
+		_lgr.info("Running forward model with no gas contributions")
 
 		#Selecting the forward model type
 		nemesis_method = forward_model_instance.select_nemesis_fm(
@@ -1356,23 +1433,24 @@ class Retrieval:
 
 	##################################################################################################
 
-	def run_telluric_transmission(self, 
-						  apriori : bool = False,
-						):
+	def run_telluric_transmission(
+			self, 
+			apriori : bool = False,
+	) -> np.ndarray: # [NCONV, NGEOM]
 		"""
-		Run a forward model simulation of the telluric transmission
+			Run a forward model simulation of the telluric transmission
 
-		Optional Parameters
-		-------------------
+			Optional Parameters
+			-------------------
 
-		apriori : bool
-			If True, it will set the state vector parameters to the a priori parameters
+			apriori : bool
+				If True, it will set the state vector parameters to the a priori parameters
 
-		Returns
-		-----------
+			Returns
+			-----------
 
-		TELLURIC_TRANSMISSION : ndarray (NCONV,NGEOM)
-			Modelled telluric transmission
+			TELLURIC_TRANSMISSION : ndarray (NCONV,NGEOM)
+				Modelled telluric transmission
 		"""
 
 		forward_model_instance = self._get_forward_model_instance()
@@ -1395,27 +1473,28 @@ class Retrieval:
 
 	##################################################################################################
 
-	def run_jacobian_matrix(self, 
-						  apriori : bool = False,
-						):
+	def run_jacobian_matrix(
+			self, 
+			apriori : bool = False,
+	) -> tuple[np.ndarray, np.ndarray]: # [NY], [NY,NX]
 		"""
-		Run a forward model simulation with calculation of the Jacobian matrix
+			Run a forward model simulation with calculation of the Jacobian matrix
 
-		Optional Parameters
-		-------------------
+			Optional Parameters
+			-------------------
 
-		apriori : bool
-			If True, it will set the state vector parameters to the a priori parameters
+			apriori : bool
+				If True, it will set the state vector parameters to the a priori parameters
 
-		Returns
-		-----------
+			Returns
+			-----------
 
-		YN : ndarray (NY)
-			Modelled measurement vector (i.e., concatenated spectra)
-		KK : ndarray (NY,NX)
-			Modelled Jacobian matrix (dR/dx)
-
+			YN : ndarray (NY)
+				Modelled measurement vector (i.e., concatenated spectra)
+			KK : ndarray (NY,NX)
+				Modelled Jacobian matrix (dR/dx)
 		"""
+		dt_start = dt.datetime.now()
 		if self.has_modelled_spectra():
 			_lgr.warning(f"Retrieval(runname={self.runname}) already has a modelled spectra, running the forward model will overwrite the current value")
 	
@@ -1430,11 +1509,13 @@ class Retrieval:
 		# Run the forward model
 		with self.working_directory_context():
 			with redirect_file_access.using(*self._path_redirects):
-				YN, KK = forward_model_instance.jacobian_nemesis(nemesisSO=self.nemesisSO,
-																 nemesisC=self.nemesisC,
-																 nemesisL=self.nemesisL,
-																 nemesisPT=self.nemesisPT,
-																 nemesisdisc=self.nemesisdisc)
+				YN, KK = forward_model_instance.jacobian_nemesis(
+					nemesisSO=self.nemesisSO,
+					nemesisC=self.nemesisC,
+					nemesisL=self.nemesisL,
+					nemesisPT=self.nemesisPT,
+					nemesisdisc=self.nemesisdisc
+				)
 
 		# Only the self.Atmosphere component has profiles, so update that one
 		self.Atmosphere = forward_model_instance.AtmosphereX
@@ -1446,6 +1527,8 @@ class Retrieval:
 		self._set_optimal_estimation_setup_from_measurement()
 		self._set_optimal_estimation_setup_from_variables(forward_model_instance.Variables)
 		
+		dt_end = dt.datetime.now()
+		_lgr.info(f'Jacobian calculation completed, took {dt_end - dt_start}')
 		return YN,KK
 
 	################################################################################################
@@ -1458,30 +1541,37 @@ class Retrieval:
 			restart = True,
 			do_write : bool = True,
 			do_plot : bool = False,
-		) -> Self:
+	) -> Self:
 		"""
-		Run an optimal estimation retrieval
+			Run an optimal estimation retrieval
 
-		Optional Parameters
-		-------------------
+			Optional Parameters
+			-------------------
 
-		n_iter : int (default = None)
-			Number of retrieval iterations
-		n_cores : int (default = None)
-			Number of parallel forward models for numerical calculation of Jacobian matrix
-		write_itr : bool (default = False)
-			If True, it will write a .itr file with the retrieval metrics in every iteration
-		do_plot : bool (default = False)
-			If True, makes some diagnostic plots at the end of the retrieval
-		do_write : bool (default = True)
-			If True, writes the retrieval results to the output files
+			n_iter : int (default = None)
+				Number of retrieval iterations
+			n_cores : int (default = None)
+				Number of parallel forward models for numerical calculation of Jacobian matrix
+			write_itr : bool (default = False)
+				If True, it will write a .itr file with the retrieval metrics in every iteration
+			restart : bool (default = True)
+				If True, will reset the current state vector to the apriori state vector and perform
+				 the whole retrieval again, otherwise will start from the current value of the state
+				 vector.
+			do_plot : bool (default = False)
+				If True, makes some diagnostic plots at the end of the retrieval
+			do_write : bool (default = True)
+				If True, writes the retrieval results to the output files
 
-		Returns
-		-----------
+			Returns
+			-----------
 
-		self.Measurement.SPECMOD : ndarray (NCONV,NGEOM)
-			Modelled spectrum
+			self : Retrieval
+				The instance, updated with the retrieved values. Get the retrieved spectra
+				via `self.Measurement.SPECMOD`, and the
 		"""
+		dt_start = dt.datetime.now()
+		
 		if restart:
 			# Reset the current state vector to the apriori state vector
 			self.Variables.XN[...] = self.Variables.XA
@@ -1506,22 +1596,14 @@ class Retrieval:
 			phi_history = None
 			chisq_history = None
 			
+			forward_model_instance = self._get_forward_model_instance(n_cores = n_cores, new=restart)
+			
 			_lgr.info(f'Running optimal estimation in {self._working_directory}')
-			OptimalEstimationResult, ForwardModel, phi_history, chisq_history = ans.coreretOE(
+			OptimalEstimationResult, _, phi_history, chisq_history = ans.coreretOE_impl(
 				self.runname,
-				self.Variables,
-				self.Measurement,
-				self.Atmosphere,
-				self.Spectroscopy,
-				self.Scatter,
-				self.Stellar,
-				self.Surface,
-				self.CIA,
-				self.Layer,
-				self.Telluric,
+				forward_model_instance,
 				NITER = n_iter,
 				PHILIMIT = self.RetrievalEngine.PHILIMIT,
-				NCores = n_cores,
 				nemesisSO = self.nemesisSO,
 				nemesisC = self.nemesisC,
 				nemesisdisc = self.nemesisdisc,
@@ -1549,28 +1631,26 @@ class Retrieval:
 		# Update the retrieval with the result
 		self.RetrievalEngine = copy.deepcopy(OptimalEstimationResult)
 		
-		# Extracting the best-fit spectra
-		modelled_spectra = np.zeros_like(self.Measurement.MEAS)
-		ix = 0
-		for i in range(self.Measurement.NGEOM):
-			modelled_spectra[0:self.Measurement.NCONV[i],i] = OptimalEstimationResult.YN[ix:ix+self.Measurement.NCONV[i]]
-			ix += self.Measurement.NCONV[i]
+		# Extract the best-fit spectra
+		self._update_modelled_spectra_from_retrival_engine()
 		
-
-		# Updating the best-fit in the Measurement class
-		self.Measurement.edit_SPECMOD(modelled_spectra)
+		# Only the self.Atmosphere component has profiles, so update that one
+		self.Atmosphere = forward_model_instance.AtmosphereX
 		
-		# Updating the Layering
-		self.Layer = ForwardModel.LayerX
+		# Update the Retrieval with computed values
+		self.Layer = forward_model_instance.LayerX
+		self.Spectroscopy = forward_model_instance.SpectroscopyX
 		
-		#Updating the reference classes based on the retrieved parameters
-		self.calculate_profiles()
 		
 		#Plot and write retrieval results if required
 		if do_plot:
 			self.plot()
 		if do_write:
 			self.write()
+		
+		dt_end = dt.datetime.now()
+		_lgr.info(f'Optimal estimation completed, took {dt_end - dt_start}')
+		return self
 	
 	def run_nested_sampling(
 			self,
@@ -1606,19 +1686,19 @@ class Retrieval:
 			self, 
 			plot_path_fmt : None | PathFormat = PathFormat('{retrieval_dir}/{plot_name}.png'),
 			plot_name_suffix : str = '',
-		)  -> tuple[list[str], list[mpl.figure.Figure], list[tuple[np.ndarray[mpl.axes.Axes]]]]:
+	) -> tuple[list[str], list[mpl.figure.Figure], list[tuple[np.ndarray[mpl.axes.Axes]]]]:
 		"""
-		Plots all possible plots for a Retrieval.
+			Plots all possible plots for a Retrieval.
+			
+			## ARGUMENTS ##
 		
-		## ARGUMENTS ##
-	
-		plot_path_fmt : None | PathFormat = PathFormat('{retrieval_dir}/{plot_name}.png')
-			Format to use when getting path to plot, field names are:
-				'retrieval_dir' - the working directory of the retrieval
-				'plot_name' - the name of the plot
-		
-		plot_name_suffix : str = ''
-			A suffix to append to the name of the plot, will be applied before path format.
+			plot_path_fmt : None | PathFormat = PathFormat('{retrieval_dir}/{plot_name}.png')
+				Format to use when getting path to plot, field names are:
+					'retrieval_dir' - the working directory of the retrieval
+					'plot_name' - the name of the plot
+			
+			plot_name_suffix : str = ''
+				A suffix to append to the name of the plot, will be applied before path format.
 		"""
 		names, figs, axes = [], [], []
 		
@@ -1626,22 +1706,24 @@ class Retrieval:
 		plotter_classes = (
 			AtmospherePlotter,
 			MeasurementPlotter,
-			LayerPlotter,
 			CIAPlotter,
-			LayerOpacityPlotter,
 			OptimalEstimationPlotter,
+			LayerPlotter,
+			LayerOpacityPlotter,
 		)
 		
 		for plotter_class in plotter_classes:
-			plotter = plotter_class(self)
-			if plotter.can_plot():
-				name, f, ax = plotter.plot()
-				names.append(name)
-				figs.append(f)
-				axes.append(ax)
-			else:
-				_lgr.warning(f'Plot not created by {plotter_class.__name__} are required components are not present on retrieval.')
-		
+			try:
+				plotter = plotter_class(self)
+				if plotter.can_plot():
+					name, f, ax = plotter.plot()
+					names.append(name)
+					figs.append(f)
+					axes.append(ax)
+				else:
+					_lgr.warning(f'Plot not created by {plotter_class.__name__} are required components are not present on retrieval.')
+			except:
+				_lgr.error(f'Plot not created by {plotter_class.__name__} as something went wrong during the process.')
 		
 		self.Variables.plot_model_parameters(self.working_directory, False)
 		
@@ -1654,7 +1736,10 @@ class Retrieval:
 				fpath = plot_path_fmt.format(self.file, retrieval_dir = self.working_directory, plot_name=plot_name)
 				_lgr.info(f'Saving figure "{plot_name}" to "{fpath}"')
 				fpath.parent.mkdir(parents=True, exist_ok=True)
-				fig.savefig(fpath, bbox_inches='tight')
+				try:
+					fig.savefig(fpath, bbox_inches='tight')
+				except Exception as e:
+					_lgr.error(f'Something went wrong when trying to save plot "{plot_name}" to "{fpath}": {e}')
 			
 		
 		return names, figs, axes
@@ -1685,6 +1770,7 @@ if __name__=='__main__':
 			'load_only',
 			'plot',
 			'plot_apriori',
+			'run_forward_model',
 			'run_optimal_estimation',
 			'continue_optimal_estimation',
 		),
@@ -1711,57 +1797,67 @@ if __name__=='__main__':
 		_lgr.info('Not even loading retrievals, just exiting...')
 		sys.exit()
 	
-	with redirect_file_access.using(*args.redirect_path):
-		
-		for path in args.paths:
-		
-			if args.dir is None:
-				if os.path.isdir(path):
-					_lgr.info(f'Loading retrieval from directory "{path}"')
-					retrieval = Retrieval.from_dir(path)
-				else:
-					_lgr.info(f'Loading retrieval from file "{path}"')
-					retrieval = Retrieval.from_file(path)
+	for path in args.paths:
+	
+		if args.dir is None:
+			if os.path.isdir(path):
+				_lgr.info(f'Loading retrieval from directory "{path}"')
+				retrieval = Retrieval.from_dir(path, path_redirects=args.redirect_path)
 			else:
-				_lgr.info(f'Loading retrieval from file "{os.path.join(args.dir, path)}"')
-				retrieval = Retrieval.from_file(os.path.join(args.dir, path))
+				_lgr.info(f'Loading retrieval from file "{path}"')
+				retrieval = Retrieval.from_file(path, path_redirects=args.redirect_path)
+		else:
+			_lgr.info(f'Loading retrieval from file "{os.path.join(args.dir, path)}"')
+			retrieval = Retrieval.from_file(os.path.join(args.dir, path), path_redirects=args.redirect_path)
+		
+		
+		
+		_lgr.info('Performing operations on retrieval...')
+		for op in args.operation:
 			
+			_lgr.info(f'OPERATION: {op}')
+			print(retrieval.dump_str())
 			
-			_lgr.info('Performing operations on retrieval...')
-			for op in args.operation:
-				_lgr.info(f'OPERATION: {op}')
+			if op == 'load_only':
+				pass
+			elif op == "plot":
+				retrieval.calculate_profiles() # must do this so we are plotting the "real" state of the retrieval
+				retrieval.calculate_layering()
+				retrieval.calculate_layer_opacity()
+				#retrieval.plot('WORKING_DIRECTORY')
+				retrieval.plot(args.plot_path_fmt)
+				if not args.no_show_plots:
+					plt.show()
+				plt.close('all')
+			
+			elif op == "plot_apriori":
+				retrieval.calculate_apriori_profiles() # must do this so we are plotting the "real" state of the retrieval
+				retrieval.calculate_layering()
+				retrieval.calculate_layer_opacity()
+				retrieval.plot(args.plot_path_fmt, '_apriori')
+				if not args.no_show_plots:
+					plt.show()
+				plt.close('all')
+			
+			elif op == 'run_forward_model':
+				print(f'{retrieval.Stellar=}')
+				retrieval.run_forward_model()
+				print('#'*80)
+				print('#'*80)
+				print('#'*80)
+				retrieval.plot(args.plot_path_fmt, '_after_forward_model')
+				if not args.no_show_plots:
+					plt.show()
+				plt.close('all')
 				
-				if op == 'load_only':
-					pass
-				elif op == "plot":
-					retrieval.calculate_profiles() # must do this so we are plotting the "real" state of the retrieval
-					retrieval.calculate_layering()
-					retrieval.calculate_layer_opacity()
-					#retrieval.plot('WORKING_DIRECTORY')
-					retrieval.plot(args.plot_path_fmt)
-					if not args.no_show_plots:
-						plt.show()
-					plt.close('all')
-				
-				elif op == "plot_apriori":
-					retrieval.calculate_apriori_profiles() # must do this so we are plotting the "real" state of the retrieval
-					retrieval.calculate_layering()
-					retrieval.calculate_layer_opacity()
-					retrieval.plot(args.plot_path_fmt, '_apriori')
-					if not args.no_show_plots:
-						plt.show()
-					plt.close('all')
-				
-				elif op == "run_optimal_estimation":
-					retrieval.run_optimal_estimation(args.iter, args.n_cores, args.write_itr)
-					retrieval.write()
-				
-				elif op == "continue_optimal_estimation":
-					retrieval.run_optimal_estimation(args.iter, args.n_cores, args.write_itr, restart=False)
-					retrieval.write()
-				
-				else:
-					raise RuntimeError(f'Unknown operation "{op}" for Retrieval.')
+			elif op == "run_optimal_estimation":
+				retrieval.run_optimal_estimation(args.iter, args.n_cores, args.write_itr, do_write=True)
+			
+			elif op == "continue_optimal_estimation":
+				retrieval.run_optimal_estimation(args.iter, args.n_cores, args.write_itr, restart=False, do_write=True)
+			
+			else:
+				raise RuntimeError(f'Unknown operation "{op}" for Retrieval.')
 
 
 

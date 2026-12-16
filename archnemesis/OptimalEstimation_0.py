@@ -20,17 +20,19 @@
 from __future__ import annotations  #  for 3.9 compatability
 
 #import sys
-
-from archnemesis import Variables_0, ForwardModel_0
-import numpy as np
-import matplotlib.pyplot as plt
+from typing import NamedTuple, Self, Iterable
 from copy import deepcopy
 import textwrap
 
+import numpy as np
+import matplotlib.pyplot as plt
 
+from archnemesis import Variables_0, ForwardModel_0
 from archnemesis.enum import WaveUnitEnum, SpectraUnitEnum
 from archnemesis.helpers.maths_helper import is_diagonal
 import archnemesis.helpers.h5py_helper as h5py_helper
+
+from ._DumpStrMixin import DumpStrMixin
 
 import archnemesis.cfg.logs as logging
 _lgr = logging.getLogger(__name__)
@@ -52,153 +54,215 @@ Optimal Estimation Class. It includes all parameters that are relevant for the r
                           the Optimal Estimation formalism
 """
 
-class OptimalEstimation_0:
+class IterationData(NamedTuple):
+    NX : int
+    NY : int
+    NITER : int
+    ITER : int
+    CHISQ : float
+    PHI : float
+    XN : np.ndarray  # [NX]
+    XA : np.ndarray  # [NX]
+    Y : np.ndarray   # [NY]
+    SE : np.ndarray  # [NY]
+    YN_PREV : np.ndarray # [NY]
+    YN : np.ndarray  # [NY]
+    KK : np.ndarray  # [NY,NX]
+
+    @classmethod
+    def read_itr(cls, runname) -> Iterable[Self]:
+        """
+            Read "runname.itr" file"
+            
+            fitr.write(f'{OptimalEstimation.NX}    {OptimalEstimation.NY}    {OptimalEstimation.NITER}    {it}\n')
+            fitr.write(f'{OptimalEstimation.CHISQ:09.4E}    {OptimalEstimation.PHI:09.4E}\n')
+            fitr.write('    '.join(f'{xn1:09.4E}' for xn1 in XN1) + '\n')
+            fitr.write('    '.join(f'{xa:09.4E}' for xa in OptimalEstimation.XA) + '\n')
+            fitr.write('    '.join(f'{y:09.4E}' for y in OptimalEstimation.Y) + '\n')
+            fitr.write('    '.join(f'{se:09.4E}' for se in np.diag(OptimalEstimation.SE)) + '\n')
+            fitr.write('    '.join(f'{yn1:09.4E}' for yn1 in YN1) + '\n')
+            fitr.write('    '.join(f'{yn:09.4E}' for yn in OptimalEstimation.YN) + '\n')
+            for i in range(OptimalEstimation.NX):
+                fitr.write('    '.join(f'{kk:09.4E}' for kk in OptimalEstimation.KK[:,i]) + '\n')
+            fitr.write('\n')
+        """
+        with open(runname+'.itr', 'r') as f:
+            # Only empty when at EOF (an empty line returns "\n")
+            i=0
+            fortran_format : bool = False
+            
+            aline = f.readline()
+            # Read any empty lines or lines that are comments (start with '#')
+            while aline.strip(' \t') == '\n' or aline.strip(' \t').startswith('#'):
+                aline = f.readline()
+            
+            while len(aline) > 0:
+                # FORTRAN NEMESIS has 3 entries on first line, and CHISQ is the full value (not reduced)
+                # ARCHENEMSIS has 4 entires, and CHISQ is the reduced chisq value
+                #print(f'AAA: {aline=}')
+                #print(f'AAA: {len(aline)=}')
+                val_tpl = tuple(map(int, aline.strip().split()))
+                #print(f'{aline=}')
+                if len(val_tpl) == 4:
+                    nx, ny, niter, iter = val_tpl
+                    fortran_format = False
+                elif len(val_tpl) == 3:
+                    nx, ny, niter = val_tpl
+                    iter = i
+                    fortran_format = True
+                else:
+                    raise RuntimeError('The first entry for each section of a <runname>.itr file must have 3 (FORTRAN nemesis) or 4 (archnemesis) entries.')
+                
+                val_tpl = tuple(map(float, (aline := f.readline()).strip().split()))
+                #print(f'{aline=}')
+                if fortran_format:
+                    chisq = val_tpl[0] / ny # set to reduced CHISQ as archnemesis expects
+                    phi = val_tpl[1]
+                else:
+                    chisq, phi = val_tpl
+                
+                xn = np.array(tuple(map(float, (aline := f.readline()).strip().split())))
+                #print(f'{aline=}')
+                xa = np.array(tuple(map(float, (aline := f.readline()).strip().split())))
+                y = np.array(tuple(map(float, (aline := f.readline()).strip().split())))
+                se = np.array(tuple(map(float, (aline := f.readline()).strip().split())))
+                yn_prev = np.array(tuple(map(float, (aline := f.readline()).strip().split())))
+                yn = np.array(tuple(map(float, (aline := f.readline()).strip().split())))
+                kk = np.array([tuple(map(float, (aline := f.readline()).strip().split())) for _ in range(nx)])
+                #print(f'{kk.shape=}')
+                
+                yield IterationData(nx,ny,niter,iter,chisq,phi,xn,xa,y,se,yn_prev,yn,kk)
+                
+                i += 1
+                #print(f'{aline=}')
+                #print('SHOULD BE AFTER ALL DATA')
+                aline = f.readline() # read the next line
+                #print(f'{aline=}')
+                # Read any empty lines or lines that are comments (start with '#')
+                while aline.strip(' \t') == '\n' or aline.strip(' \t').startswith('#'):
+                    aline = f.readline()
+                    #print(f'{aline=}')
+                #print(f'XXX: {aline=}')
+                #print(f'XXX: {len(aline)=}')
+                #print('ITERATE LOOP')
+            
+        #print('RETURN')
+        return
+
+class OptimalEstimation_0(DumpStrMixin):
 
     @classmethod
     def from_itr(cls, runname):
         """
         Read "runname.itr" file, populate OptimalEstimation object as if it was the output of "coreretOE(...)"
+        
+        
         """
         _lgr.info(f'Creating {cls.__name__} instance from {runname}.itr file')
-        # Get the number of lines in the file
-        n_lines = 0
-        with open(f'{runname}.itr', 'rb') as f:
-            n_lines = sum(1 for _ in f)
         
-        _lgr.info(f'{n_lines=}')
+        last_iteration = tuple(x for x in IterationData.read_itr(runname))[-1]
         
-        with open(f'{runname}.itr', 'r') as f:
-            nx, ny, niter = map(int, f.readline().strip().split())
-            
-            _lgr.info(f'{nx=} {ny=} {niter=}')
-            
-            instance = cls(
-                IRET=0, 
-                NITER=niter, 
-                NX=nx, 
-                NY=ny, 
-                PHILIMIT=None, # We don't have this information so ignore it
-                NCORES=None # we don't have this information so ignore it
-            )
-            
-            # Each iteration has 1 + 2*NX + 4*NY + NX*NY lines
-            # Therefore work out how many iterations were written to
-            # the file and select the last one
-            lines_per_record = (1+2*nx+4*ny+nx*ny)
-            n_records_in_file = (n_lines - 1)//lines_per_record
-            n_skip_lines = (n_records_in_file -1)*lines_per_record
-            
-            _lgr.info(f'{lines_per_record=} {n_records_in_file=} {n_skip_lines=}')
-            _lgr.info('We want the final state of the iterations, so we want to read the final record in the file.')
-            
-            for _ in range(n_skip_lines):
-                f.readline()
-            
-            # Now read in the final iteration
-            chisq, phi = map(float, f.readline().strip().split())
-            _lgr.info(f'{chisq=} {phi=}')
-            
-            xn_array = np.zeros((nx,))
-            xa_array = np.zeros((nx,))
-            y_array = np.zeros((ny,))
-            se_array = np.zeros((ny,ny)) # only stored the diagonal elements in *.itr file
-            yn_prev_array = np.zeros((ny,))
-            yn_array = np.zeros((ny,))
-            kk_array = np.zeros((ny,nx))
-            
-            for i in range(nx): xn_array[i] = float(f.readline().strip())
-            for i in range(nx): xa_array[i] = float(f.readline().strip())
-            for i in range(ny): y_array[i] = float(f.readline().strip())
-            for i in range(ny): se_array[i,i] = float(f.readline().strip())
-            for i in range(ny): yn_prev_array[i] = float(f.readline().strip())
-            for i in range(ny): yn_array[i] = float(f.readline().strip())
-            for i in range(nx):
-                for j in range(ny): kk_array[j,i] = float(f.readline().strip())
-            
-            instance.edit_XN(xn_array)
-            instance.edit_XA(xa_array)
-            instance.edit_Y(y_array)
-            instance.edit_SE(se_array)
-            instance.edit_YN(yn_array)
-            instance.edit_KK(kk_array)
+        instance = cls(
+            IRET=0, 
+            NITER=last_iteration.NITER, 
+            NX=last_iteration.NX, 
+            NY=last_iteration.NY, 
+            PHILIMIT=None, # We don't have this information so ignore it
+            NCORES=None # we don't have this information so ignore it
+        )
         
-        return chisq, phi, yn_prev_array, instance
-
+        instance.CHISQ = last_iteration.CHISQ
+        instance.PHI = last_iteration.PHI
+        instance.edit_XN(last_iteration.XN)
+        instance.edit_XA(last_iteration.XA)
+        instance.edit_Y(last_iteration.Y)
+        instance.edit_SE(last_iteration.SE)
+        instance.edit_YN(last_iteration.YN)
+        instance.edit_KK(last_iteration.KK)
+        
+        
+        return (
+            last_iteration.CHISQ,
+            last_iteration.PHI,
+            last_iteration.YN_PREV,
+            instance
+        )
+        
 
     def __init__(self, IRET=0, NITER=1, NX=1, NY=1, PHILIMIT=0.1, NCORES=1, LIN=0):
 
         """
-        Inputs
-        ------
-        @param NITER: int,
-            Number of iterations in retrieval 
-        @param PHILIMIT: real,
-            Percentage convergence limit. If the percentage reduction of the cost function PHI
-            is less than philimit then the retrieval is deemed to have converged.
-        @param NY: int,
-            Number of elements in measurement vector    
-        @param NX: int,
-            Number of elements in state vector
-        @param NCORES: int,
-            Number of cores available for parallel computations
-        @param LIN: int,
-            Flag indicating if information from previous retrievals is to be used.
-            
-                lin = 0  indicates no previous retrievals
-                lin = 1  indicates that previous retrieval should be considered
-                          and effect of retrieval errors accounted for
-                lin = 2  indicates that previous retrieval should be considered 
-                          and used as a priori for current retrieval.
-                lin = 3  indicates that previous retrieval should be considered
-                          and used as a priori for all parameters that match, and
-                          used to fix all other parameters (including effect of 
-                          propagation of retrieval errors).
+            Inputs
+            ------
+            @param NITER: int,
+                Number of iterations in retrieval 
+            @param PHILIMIT: real,
+                Percentage convergence limit. If the percentage reduction of the cost function PHI
+                is less than philimit then the retrieval is deemed to have converged.
+            @param NY: int,
+                Number of elements in measurement vector    
+            @param NX: int,
+                Number of elements in state vector
+            @param NCORES: int,
+                Number of cores available for parallel computations
+            @param LIN: int,
+                Flag indicating if information from previous retrievals is to be used.
+                
+                    lin = 0  indicates no previous retrievals
+                    lin = 1  indicates that previous retrieval should be considered
+                            and effect of retrieval errors accounted for
+                    lin = 2  indicates that previous retrieval should be considered 
+                            and used as a priori for current retrieval.
+                    lin = 3  indicates that previous retrieval should be considered
+                            and used as a priori for all parameters that match, and
+                            used to fix all other parameters (including effect of 
+                            propagation of retrieval errors).
 
-        Attributes
-        ----------
-        @attribute PHI: real
-            Current value of the Cost function
-        @attribute CHISQ: real
-            Current value of the reduced chi-squared
-        @attribute Y: 1D array
-            Measurement vector
-        @attribute SE: 1D array
-            Measurement covariance matrix
-        @attribute YN: 1D array
-            Modelled measurement vector
-        @attribute XA: 1D array
-            A priori state vector
-        @attribute SA: 1D array
-            A priori covariance matrix
-        @attribute XN: 1D array
-            Current state vector
-        @attribute KK: 2D array
-            Jacobian matrix
-        @attribute DD: 2D array
-            Gain matrix
-        @attribute AA: 2D array
-            Averaging kernels        
-        @attribute SM: 2D array
-            Measurement error covariance matrix
-        @attribute SN: 2D array
-            Smoothing error covariance matrix
-        @attribute ST: 2D array
-            Retrieved error covariance matrix (SN+SM)
+            Attributes
+            ----------
+            @attribute PHI: real
+                Current value of the Cost function
+            @attribute CHISQ: real
+                Current value of the reduced chi-squared
+            @attribute Y: 1D array
+                Measurement vector
+            @attribute SE: 1D array
+                Measurement covariance matrix
+            @attribute YN: 1D array
+                Modelled measurement vector
+            @attribute XA: 1D array
+                A priori state vector
+            @attribute SA: 1D array
+                A priori covariance matrix
+            @attribute XN: 1D array
+                Current state vector
+            @attribute KK: 2D array
+                Jacobian matrix
+            @attribute DD: 2D array
+                Gain matrix
+            @attribute AA: 2D array
+                Averaging kernels        
+            @attribute SM: 2D array
+                Measurement error covariance matrix
+            @attribute SN: 2D array
+                Smoothing error covariance matrix
+            @attribute ST: 2D array
+                Retrieved error covariance matrix (SN+SM)
 
-        Methods
-        -------
-        OptimalEstimation.read_hdf5()
-        OptimalEstimation.write_input_hdf5()
-        OptimalEstimation.write_output_hdf5()
-        OptimalEstimation.edit_Y()
-        OptimalEstimation.edit_SE()
-        OptimalEstimation.edit_YN()
-        OptimalEstimation.edit_XA()
-        OptimalEstimation.edit_SA()
-        OptimalEstimation.edit_XN()
-        OptimalEstimation.edit_KK()
-        OptimalEstimation.calc_gain_matrix()
-        OptimalEstimation.plot_bestfit()
+            Methods
+            -------
+            OptimalEstimation.read_hdf5()
+            OptimalEstimation.write_input_hdf5()
+            OptimalEstimation.write_output_hdf5()
+            OptimalEstimation.edit_Y()
+            OptimalEstimation.edit_SE()
+            OptimalEstimation.edit_YN()
+            OptimalEstimation.edit_XA()
+            OptimalEstimation.edit_SA()
+            OptimalEstimation.edit_XN()
+            OptimalEstimation.edit_KK()
+            OptimalEstimation.calc_gain_matrix()
+            OptimalEstimation.plot_bestfit()
         """
 
         #Input parameters
@@ -603,8 +667,11 @@ class OptimalEstimation_0:
         apriori_diff_cost = float(d.T @ e_apriori)
 
         _lgr.warning(
-            f'calc_phiret: {measurement_diff_cost=}, {apriori_diff_cost=}, '
-            f'chisq={self.CHISQ}, {measurement_diff_cost+apriori_diff_cost=}'
+            'calc_phiret: \n'
+            f'    {measurement_diff_cost=}\n'
+            f'    {apriori_diff_cost=}\n'
+            f'    chisq={self.CHISQ}\n'
+            f'    PHI={measurement_diff_cost+apriori_diff_cost}     [measurement_diff + apriori_diff]'
         )
         self.PHI = measurement_diff_cost + apriori_diff_cost
         
@@ -1142,18 +1209,19 @@ def coreretOE(
         LIN=0,
         NCores=1,
         nemesisSO=False,
+        nemesisL=False,
         nemesisdisc=False,
         nemesisPT=False,
-        write_itr=False,
         nemesisC=False,
+        write_itr=False,
         return_forward_model=False,
         return_phi_and_chisq_history=False,
-    ) -> (
-        OptimalEstimation_0 
-        | tuple[OptimalEstimation_0, ForwardModel_0]
-        | tuple[OptimalEstimation_0, np.ndarray, np.ndarray]
-        | tuple[OptimalEstimation_0, ForwardModel_0, np.ndarray, np.ndarray]
-    ):
+) -> \
+    OptimalEstimation_0                                                  \
+    | tuple[OptimalEstimation_0, ForwardModel_0]                         \
+    | tuple[OptimalEstimation_0, np.ndarray, np.ndarray]                 \
+    | tuple[OptimalEstimation_0, ForwardModel_0, np.ndarray, np.ndarray] \
+:
 
 
     """
@@ -1197,6 +1265,15 @@ def coreretOE(
 
             OptimalEstimation :: Python class defining all the variables required as input or output
                                  from the Optimal Estimation retrieval
+            
+            ForwardModel : ForwardModel_0 [optional, included when `return_forward_model==True`]
+                ForwardModel_0 instance used to compute the optimal estimation result.
+            
+            phi_history : np.ndarray [optional, included when `return_phi_and_chisq_history==True`]
+                The value of the cost function calculated each iteration.
+            
+            chisq_history : np.ndarray [optional, included when `return_phi_and_chisq_history==True`]
+                The value of the chisq fit of modelled spectra to measured spectra calculated each iteration.
  
         CALLING SEQUENCE:
         
@@ -1205,12 +1282,116 @@ def coreretOE(
         MODIFICATION HISTORY : Juan Alday (06/08/2021)
 
     """
+    
+    ForwardModel = ForwardModel_0(
+        runname=runname, 
+        Atmosphere=Atmosphere,
+        Surface=Surface,
+        Measurement=Measurement,
+        Spectroscopy=Spectroscopy,
+        Stellar=Stellar,
+        Scatter=Scatter,
+        CIA=CIA,
+        Layer=Layer,
+        Variables=Variables,
+        Telluric=Telluric,
+        NCores=NCores,
+    )
 
-    from archnemesis import OptimalEstimation_0
-    from archnemesis import ForwardModel_0
+    return coreretOE_impl(
+        runname,
+        ForwardModel,
+        NITER = NITER,
+        PHILIMIT = PHILIMIT,
+        LIN = LIN,
+        nemesisSO = nemesisSO,
+        nemesisL = nemesisL,
+        nemesisdisc = nemesisdisc,
+        nemesisPT = nemesisPT,
+        nemesisC = nemesisC,
+        write_itr = write_itr,
+        return_forward_model = return_forward_model,
+        return_phi_and_chisq_history = return_phi_and_chisq_history,
+    )
+
+
+
+
+def coreretOE_impl(
+        runname,
+        ForwardModel,
+        NITER=10,
+        PHILIMIT=0.1,
+        LIN=0,
+        nemesisSO=False,
+        nemesisL=False,
+        nemesisdisc=False,
+        nemesisPT=False,
+        nemesisC=False,
+        write_itr=False,
+        return_forward_model=False,
+        return_phi_and_chisq_history=False,
+) -> \
+    OptimalEstimation_0                                                  \
+    | tuple[OptimalEstimation_0, ForwardModel_0]                         \
+    | tuple[OptimalEstimation_0, np.ndarray, np.ndarray]                 \
+    | tuple[OptimalEstimation_0, ForwardModel_0, np.ndarray, np.ndarray] \
+:
+
+
+    """
+        FUNCTION NAME : coreretOE()
+        
+        DESCRIPTION : 
+
+            This subroutine runs the Optimal Estimation iterarive algorithm to solve the inverse
+            problem and find the set of parameters that fit the spectral measurements and are closest
+            to the a priori estimates of the parameters.
+
+        INPUTS :
+       
+            runname :: Name of the Nemesis run
+            ForwardModel :: The ForwardModel_0 instance to use for this calculation
+
+        OPTIONAL INPUTS:
+
+            NITER :: Number of iterations in retrieval
+            PHILIMIT :: Percentage convergence limit. If the percentage reduction of the cost function PHI
+                        is less than philimit then the retrieval is deemed to have converged.
+
+            nemesisSO :: If True, it indicates that the retrieval is for a solar occultation observation
+            nemesisdisc :: If True, it indicates that the retrieval is for a disc-averaged observation
+            nemesisPT :: If True, it indicates that the retrieval is for a primary transit observation
+            nemesisC :: If True, forward models compute all geometries at once (multiple scattering)
+                         for solar occultation observations.
+            
+            return_forward_model :: if True will return the ForwardModel as well as the OptimalEstimation.
+
+        OUTPUTS :
+
+            OptimalEstimation :: Python class defining all the variables required as input or output
+                                 from the Optimal Estimation retrieval
+            
+            ForwardModel : ForwardModel_0 [optional, included when `return_forward_model==True`]
+                ForwardModel_0 instance used to compute the optimal estimation result.
+            
+            phi_history : np.ndarray [optional, included when `return_phi_and_chisq_history==True`]
+                The value of the cost function calculated each iteration.
+            
+            chisq_history : np.ndarray [optional, included when `return_phi_and_chisq_history==True`]
+                The value of the chisq fit of modelled spectra to measured spectra calculated each iteration.
+ 
+        CALLING SEQUENCE:
+        
+            OptimalEstimation = coreretOE(runname,Variables,Measurement,Atmosphere,Spectroscopy,Scatter,Stellar,Surface,Layer,Telluric)
+ 
+        MODIFICATION HISTORY : Juan Alday (06/08/2021)
+
+    """
+    fitr=None # <runname>.itr FILE object, will be populated later if required
     
     # Reset the warning flag each time we do a retrieval
-    ForwardModel_0.reset_DONE_GAS_SPECTROSCOPY_DATA_WARNING_ONCE_FLAG()
+    ForwardModel.reset_DONE_GAS_SPECTROSCOPY_DATA_WARNING_ONCE_FLAG()
 
     #Creating class and including inputs
     #############################################
@@ -1220,17 +1401,17 @@ def coreretOE(
     OptimalEstimation.NITER = NITER
     OptimalEstimation.PHILIMIT = PHILIMIT
     OptimalEstimation.LIN = LIN
-    OptimalEstimation.NCORES = NCores
-    OptimalEstimation.NX = Variables.NX
-    OptimalEstimation.NY = Measurement.NY
-    OptimalEstimation.edit_XA(Variables.XA)
-    OptimalEstimation.edit_XN(Variables.XN)
-    OptimalEstimation.edit_SA(Variables.SA)
-    OptimalEstimation.edit_Y(Measurement.Y)
-    OptimalEstimation.edit_SE(Measurement.SE)
+    OptimalEstimation.NCORES = ForwardModel.NCores
+    OptimalEstimation.NX = ForwardModel.Variables.NX
+    OptimalEstimation.NY = ForwardModel.Measurement.NY
+    OptimalEstimation.edit_XA(ForwardModel.Variables.XA)
+    OptimalEstimation.edit_XN(ForwardModel.Variables.XN)
+    OptimalEstimation.edit_SA(ForwardModel.Variables.SA)
+    OptimalEstimation.edit_Y(ForwardModel.Measurement.Y)
+    OptimalEstimation.edit_SE(ForwardModel.Measurement.SE)
     
     simple = False
-    if Measurement.SE.shape[0] == 1 and Measurement.SE.shape[1] == 1:
+    if ForwardModel.Measurement.SE.shape[0] == 1 and ForwardModel.Measurement.SE.shape[1] == 1:
         simple = True
         
     phi_history = np.full((NITER+1,), fill_value=np.nan)
@@ -1244,8 +1425,8 @@ def coreretOE(
         progress_w_iter = 4
     progress_iter_states = {
         'initial' : 'PHI INITIAL     ',
-        True :      'PHI REDUCED     ',
-        False :     'PHI INCREASED   '
+        True      : 'PHI REDUCED     ',
+        False     : 'PHI INCREASED   '
     }
     progress_fmt = f'{{:0{progress_w_iter}}} | {{}} | {{:09.3E}} | {{:09.3E}} | {{}}\n'
     progress_head = ('iter' + ('' if progress_w_iter <= 4 else ' '*(progress_w_iter-4))
@@ -1263,6 +1444,8 @@ def coreretOE(
         initial_indent = ' '*progress_first_dedent,
         subsequent_indent = ' '*40+'-'*progress_w_iter + ' | '+'-'*16+' | '+'-'*9+' | '+'-'*9+' | ',
     )
+    get_progress_entry_for_terminal = lambda *args: progress_fmt.format(*args[:-1], progress_state_vector_wrapper.fill(' '.join((f'{x:09.3E}' for x in args[-1])))[progress_first_dedent:])
+    get_progress_entry_for_file = lambda *args: progress_fmt.format(*args[:-1], ' '.join((f'{x:09.3E}' for x in args[-1])))
     
 
     _lgr.info(f'coreretOE :: Starting OptimalEstimation retrieval with NITER={OptimalEstimation.NITER} PHILIMIT={OptimalEstimation.PHILIMIT} NCORES={OptimalEstimation.NCORES}')
@@ -1270,30 +1453,14 @@ def coreretOE(
     #Opening .itr file
     #################################################################
 
-    if OptimalEstimation.NITER>0:
-        if write_itr==True:
-            fitr = open(runname+'.itr','w')
-            fitr.write("\t %i \t %i \t %i\n" % (OptimalEstimation.NX,OptimalEstimation.NY,OptimalEstimation.NITER))
+    if write_itr and (OptimalEstimation.NITER>0):
+        fitr = open(runname+'.itr','w')
 
     #Calculate the first measurement vector and jacobian matrix
     #################################################################
 
-    ForwardModel = ForwardModel_0(
-        runname=runname, 
-        Atmosphere=Atmosphere,
-        Surface=Surface,
-        Measurement=Measurement,
-        Spectroscopy=Spectroscopy,
-        Stellar=Stellar,
-        Scatter=Scatter,
-        CIA=CIA,
-        Layer=Layer,
-        Variables=Variables,
-        Telluric=Telluric,
-        NCores=NCores,
-    )
     _lgr.info('nemesis :: Calculating Jacobian matrix KK')
-    YN,KK = ForwardModel.jacobian_nemesis(NCores=NCores,nemesisSO=nemesisSO,nemesisdisc=nemesisdisc,nemesisPT=nemesisPT,nemesisC=nemesisC)
+    YN,KK = ForwardModel.jacobian_nemesis(NCores=ForwardModel.NCores,nemesisSO=nemesisSO,nemesisL=nemesisL,nemesisdisc=nemesisdisc,nemesisPT=nemesisPT,nemesisC=nemesisC)
     
     OptimalEstimation.edit_YN(YN)
     OptimalEstimation.edit_KK(KK)
@@ -1317,13 +1484,13 @@ def coreretOE(
     chisq_history[0] = OptimalEstimation.CHISQ
     state_vector_history[0,:] = OptimalEstimation.XN
     
-    progress_line = progress_fmt.format(0, progress_iter_states['initial'], OptimalEstimation.PHI, OptimalEstimation.CHISQ, progress_state_vector_wrapper.fill(' '.join((f'{x:09.3E}' for x in OptimalEstimation.XN)))[progress_first_dedent:])
+    progress_args = (0, progress_iter_states['initial'], OptimalEstimation.PHI, OptimalEstimation.CHISQ, OptimalEstimation.XN)
     progress_lgr.info(f'\t{progress_head}')
-    progress_lgr.info(f'\t{progress_line}')
+    progress_lgr.info(f'\t{get_progress_entry_for_terminal(*progress_args)}')
             
     with open(progress_file, 'w') as f:
         f.write(progress_head)
-        f.write(progress_line)
+        f.write(get_progress_entry_for_file(*progress_args))
 
     #Assessing whether retrieval is going to be OK
     #################################################################
@@ -1347,16 +1514,18 @@ def coreretOE(
 
         #Writing into .itr file
         ####################################
-        if write_itr==True:
-            fitr.write(f'{OptimalEstimation.CHISQ:09.4E} {OptimalEstimation.PHI:09.4E}\n')
-            for i in range(OptimalEstimation.NX):fitr.write(f'{XN1[i]:09.4E}\n')
-            for i in range(OptimalEstimation.NX):fitr.write(f'{OptimalEstimation.XA[i]:09.4E}\n')
-            for i in range(OptimalEstimation.NY):fitr.write(f'{OptimalEstimation.Y[i]:09.4E}\n')
-            for i in range(OptimalEstimation.NY):fitr.write(f'{OptimalEstimation.SE[i,i]:09.4E}\n')
-            for i in range(OptimalEstimation.NY):fitr.write(f'{YN1[i]:09.4E}\n')
-            for i in range(OptimalEstimation.NY):fitr.write(f'{OptimalEstimation.YN[i]:09.4E}\n')
+        if fitr is not None:
+            fitr.write(f'{OptimalEstimation.NX}    {OptimalEstimation.NY}    {OptimalEstimation.NITER}    {it}\n')
+            fitr.write(f'{OptimalEstimation.CHISQ:09.4E}    {OptimalEstimation.PHI:09.4E}\n')
+            fitr.write('    '.join(f'{xn1:09.4E}' for xn1 in XN1) + '\n')
+            fitr.write('    '.join(f'{xa:09.4E}' for xa in OptimalEstimation.XA) + '\n')
+            fitr.write('    '.join(f'{y:09.4E}' for y in OptimalEstimation.Y) + '\n')
+            fitr.write('    '.join(f'{se:09.4E}' for se in np.diag(OptimalEstimation.SE)) + '\n')
+            fitr.write('    '.join(f'{yn1:09.4E}' for yn1 in YN1) + '\n')
+            fitr.write('    '.join(f'{yn:09.4E}' for yn in OptimalEstimation.YN) + '\n')
             for i in range(OptimalEstimation.NX):
-                for j in range(OptimalEstimation.NY):fitr.write(f'{OptimalEstimation.KK[j,i]:09.4E}\n')
+                fitr.write('    '.join(f'{kk:09.4E}' for kk in OptimalEstimation.KK[:,i]) + '\n')
+            fitr.write('\n')
 
 
         #Calculating next state vector
@@ -1375,29 +1544,29 @@ def coreretOE(
             
             XN1 = OptimalEstimation.XN + (X_OUT-OptimalEstimation.XN)/(1.0+alambda)
             
-            if np.any(((XN1 > 85) | (XN1 < -85)) & (Variables.LX==1)):
+            if np.any(((XN1 > 85) | (XN1 < -85)) & (ForwardModel.Variables.LX==1)):
                 _lgr.info('nemesis :: log(number gone out of range) --- increasing brake')
                 alambda *= 10
                 check_marquardt_brake = True
             
             else:
                 #Check to see if any VMRs or other parameters have gone negative.
-                Variables1 = deepcopy(Variables)
+                Variables1 = deepcopy(ForwardModel.Variables)
                 Variables1.XN = XN1
 
                 ForwardModel1 = ForwardModel_0(
                     runname=runname, 
-                    Atmosphere=Atmosphere,
-                    Surface=Surface,
-                    Measurement=Measurement,
-                    Spectroscopy=Spectroscopy,
-                    Stellar=Stellar,
-                    Scatter=Scatter,
-                    CIA=CIA,
-                    Layer=Layer,
-                    Telluric=Telluric,
-                    Variables=Variables1,
-                    NCores=NCores,
+                    Atmosphere=ForwardModel.Atmosphere,
+                    Surface=ForwardModel.Surface,
+                    Measurement=ForwardModel.Measurement,
+                    Spectroscopy=ForwardModel.Spectroscopy,
+                    Stellar=ForwardModel.Stellar,
+                    Scatter=ForwardModel.Scatter,
+                    CIA=ForwardModel.CIA,
+                    Layer=ForwardModel.Layer,
+                    Telluric=ForwardModel.Telluric,
+                    Variables=ForwardModel.Variables1,
+                    NCores=ForwardModel.NCores,
                 )
                 ForwardModel1.subprofretg()
 
@@ -1410,24 +1579,10 @@ def coreretOE(
         #Calculate test spectrum using trial state vector xn1. 
         #Put output spectrum into temporary spectrum yn1 with
         #temporary kernel matrix kk1. Does it improve the fit? 
-        Variables.edit_XN(XN1)
+        ForwardModel.Variables.edit_XN(XN1)
         _lgr.info('nemesis :: Calculating Jacobian matrix KK')
 
-        ForwardModel = ForwardModel_0(
-            runname=runname, 
-            Atmosphere=Atmosphere,
-            Surface=Surface,
-            Measurement=Measurement,
-            Spectroscopy=Spectroscopy,
-            Stellar=Stellar,
-            Scatter=Scatter,
-            CIA=CIA,
-            Layer=Layer,
-            Telluric=Telluric,
-            Variables=Variables,
-            NCores=NCores,
-        )
-        YN1,KK1 = ForwardModel.jacobian_nemesis(NCores=NCores,nemesisSO=nemesisSO,nemesisdisc=nemesisdisc,nemesisPT=nemesisPT,nemesisC=nemesisC)
+        YN1,KK1 = ForwardModel.jacobian_nemesis(NCores=ForwardModel.NCores,nemesisSO=nemesisSO,nemesisL=nemesisL,nemesisdisc=nemesisdisc,nemesisPT=nemesisPT,nemesisC=nemesisC)
 
         OptimalEstimation1 = deepcopy(OptimalEstimation)
         OptimalEstimation1.edit_YN(YN1)
@@ -1445,7 +1600,7 @@ def coreretOE(
             OptimalEstimation.edit_XN(XN1)
             OptimalEstimation.edit_YN(YN1)
             OptimalEstimation.edit_KK(KK1)
-            Variables.edit_XN(XN1)
+            ForwardModel.Variables.edit_XN(XN1)
 
             #Now calculate the gain matrix and averaging kernels
             OptimalEstimation.calc_gain_matrix()
@@ -1475,13 +1630,13 @@ def coreretOE(
             phi_history[n_successful_iterations] = OptimalEstimation.PHI
             chisq_history[n_successful_iterations] = OptimalEstimation.CHISQ
             state_vector_history[n_successful_iterations,:] = OptimalEstimation.XN
-            
-        progress_line = progress_fmt.format(it, progress_iter_states[successful_iteration], OptimalEstimation1.PHI, OptimalEstimation1.CHISQ, progress_state_vector_wrapper.fill(' '.join((f'{x:09.3E}' for x in OptimalEstimation.XN)))[progress_first_dedent:])
+        
+        progress_args = (it, progress_iter_states[successful_iteration], OptimalEstimation.PHI, OptimalEstimation.CHISQ, OptimalEstimation.XN)
         progress_lgr.info(f'\t{progress_head}')
-        progress_lgr.info(f'\t{progress_line}')
+        progress_lgr.info(f'\t{get_progress_entry_for_terminal(*progress_args)}')
                 
         with open(progress_file, 'a') as f:
-            f.write(progress_line)
+            f.write(get_progress_entry_for_file(*progress_args))
     
     _lgr.info('coreretOE :: Completed Optimal Estimation retrieval. Showing phi and chisq evolution')
     with open('phi_chisq.txt', 'w') as f:
@@ -1496,28 +1651,32 @@ def coreretOE(
             +' | state vector '
             +'\n'
         )
-        _lgr.info(f'\t{head}')
         f.write(head)
         for i,(p,c,sv) in enumerate(zip(phi_history, chisq_history, state_vector_history)):
             if i >= n_successful_iterations:
                 break
             line = fmt.format(i, p, c, ' '.join((f'{x:09.3E}' for x in sv)))
-            _lgr.info(f'\t{line}')
             f.write(line)
-            
+    
+    # Output to the terminal as well
+    with open('phi_chisq.txt', 'r') as f:
+        _lgr.info('\n'+f.read())
+    
 
     #Writing into .itr file for final iteration
     ####################################
-    if write_itr==True:
-        fitr.write(f'{OptimalEstimation.CHISQ:09.4E} {OptimalEstimation.PHI:09.4E}\n')
-        for i in range(OptimalEstimation.NX):fitr.write(f'{XN1[i]:09.4E}\n')
-        for i in range(OptimalEstimation.NX):fitr.write(f'{OptimalEstimation.XA[i]:09.4E}\n')
-        for i in range(OptimalEstimation.NY):fitr.write(f'{OptimalEstimation.Y[i]:09.4E}\n')
-        for i in range(OptimalEstimation.NY):fitr.write(f'{OptimalEstimation.SE[i,i]:09.4E}\n')
-        for i in range(OptimalEstimation.NY):fitr.write(f'{YN1[i]:09.4E}\n')
-        for i in range(OptimalEstimation.NY):fitr.write(f'{OptimalEstimation.YN[i]:09.4E}\n')
+    if fitr is not None:
+        fitr.write(f'{OptimalEstimation.NX}    {OptimalEstimation.NY}    {OptimalEstimation.NITER}    {it+1}\n')
+        fitr.write(f'{OptimalEstimation.CHISQ:09.4E}    {OptimalEstimation.PHI:09.4E}\n')
+        fitr.write('    '.join(f'{xn1:09.4E}' for xn1 in XN1) + '\n')
+        fitr.write('    '.join(f'{xa:09.4E}' for xa in OptimalEstimation.XA) + '\n')
+        fitr.write('    '.join(f'{y:09.4E}' for y in OptimalEstimation.Y) + '\n')
+        fitr.write('    '.join(f'{se:09.4E}' for se in np.diag(OptimalEstimation.SE)) + '\n')
+        fitr.write('    '.join(f'{yn1:09.4E}' for yn1 in YN1) + '\n')
+        fitr.write('    '.join(f'{yn:09.4E}' for yn in OptimalEstimation.YN) + '\n')
         for i in range(OptimalEstimation.NX):
-            for j in range(OptimalEstimation.NY):fitr.write(f'{OptimalEstimation.KK[j,i]:09.4E}\n')
+            fitr.write('    '.join(f'{kk:09.4E}' for kk in OptimalEstimation.KK[:,i]) + '\n')
+        fitr.write('\n')
 
     #Calculating output parameters
     ######################################################
@@ -1530,9 +1689,9 @@ def coreretOE(
         OptimalEstimation.ST = deepcopy(OptimalEstimation.SA)
 
     #Closing .itr file
-    if write_itr==True:
-        if OptimalEstimation.NITER>0:
-            fitr.close()
+    if fitr is not None:
+        fitr.close()
+        fitr = None
 
     #Writing the contribution of each gas to .gcn file
     #if nemesisSO==True:

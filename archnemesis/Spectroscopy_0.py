@@ -17,11 +17,11 @@
 # You should have received a copy of the GNU General Public License
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 
-
+from pathlib import Path
 import os
 import os.path
 import hashlib
-from typing import NamedTuple
+from typing import NamedTuple, Any, Iterable, Self
 
 import numpy as np
 import scipy
@@ -42,15 +42,19 @@ from archnemesis.helpers import h5py_helper, path_redirect
 from archnemesis.Data.path_data import (
     archnemesis_path,
     archnemesis_resolve_path,
+    archnemesis_indirect_path,
 )
+from archnemesis.spectral_data.filetypes.lbltable.file import LblTableFile
 
 
 import copy
 
+from ._DumpStrMixin import DumpStrMixin
+
 import archnemesis.cfg.logs as logging
 #from tests.files.Mars_solar_occultation.create_spectroscopy_runtime import Spectroscopy
 _lgr = logging.getLogger(__name__)
-_lgr.setLevel(logging.INFO)
+_lgr.setLevel(logging.DETAIL)
 
 ###############################################################################################
 
@@ -114,7 +118,7 @@ def clear_table_cache():
     _TABLE_CACHE.clear()
 
 
-class Spectroscopy_0:
+class Spectroscopy_0(DumpStrMixin):
 
     def __init__(
             self, 
@@ -122,89 +126,89 @@ class Spectroscopy_0:
             ILBL: SpectralCalculationModeEnum = SpectralCalculationModeEnum.LINE_BY_LINE_TABLES, 
             #NGAS: int = 0, 
             ONLINE: bool = False,
-        ):
+    ):
 
         """
-        Inputs
-        ------
-        @param ISPACE: int,
-            Flag indicating the units of the spectral coordinate:
-            (0) Wavenumber (cm-1) 
-            (1) Wavelength (um)
-        @param ILBL: SpectralCalculationMode enum,
-            Flag indicating if the calculations are performed using:
-            - K_TABLES (0) - Pre-tabulated correlated-k tables
-            - LINE_BY_LINE_RUNTIME (1) - Calculate line-by-line during runtime  
-            - LINE_BY_LINE_TABLES (2) - Pre-tabulated line-by-line tables
-        @param ONLINE: bool,
-            Flag indicating whether the look-up tables must be read and stored on memory (False), 
-            or they are read online when calling calc_klbl or calc_k (True)
-        @param NGAS: int,
-            Number of active gases to include in the atmosphere
-        @param ID: 1D array,
-            Gas ID for each active gas (using Gas enum)
-        @param ISO: 1D array,
-            Isotope ID for each gas, default 0 for all isotopes in terrestrial relative abundance
-        @param LOCATION: 1D array,
-            List of strings indicating where the .lta or .kta tables are stored for each of the gases
-        @param NWAVE: int,
-            Number of wavelengths included in the K-tables or LBL-tables
-        @param WAVE: 1D array,
-            Wavelengths at which the K-tables or LBL-tables are defined
-        @param NP: int,
-            Number of pressure levels at which the K-tables or LBL-tables were computed
-        @param NT: int,
-            Number of temperature levels at which the K-tables or LBL-tables were computed
-        @param PRESS: 1D array
-            Pressure levels at which the K-tables or LBL-tables were computed (Pa)
-        @param TEMP: 1D array
-            Temperature levels at which the K-tables or LBL-tables were computed (K)
-        @param NG: int,
-            Number of g-ordinates included in the k-tables (NG=1 for line-by-line)
-        @param G_ORD: 1D array,
-            G-ordinates
-        @param DELG: 1D array,
-            Intervals of g-ordinates
-        @param FWHM: real,
-            Full-width at half maximum (only in case of K-tables)
+            Inputs
+            ------
+            @param ISPACE: int,
+                Flag indicating the units of the spectral coordinate:
+                (0) Wavenumber (cm-1) 
+                (1) Wavelength (um)
+            @param ILBL: SpectralCalculationMode enum,
+                Flag indicating if the calculations are performed using:
+                - K_TABLES (0) - Pre-tabulated correlated-k tables
+                - LINE_BY_LINE_RUNTIME (1) - Calculate line-by-line during runtime  
+                - LINE_BY_LINE_TABLES (2) - Pre-tabulated line-by-line tables
+            @param ONLINE: bool,
+                Flag indicating whether the look-up tables must be read and stored on memory (False), 
+                or they are read online when calling calc_klbl or calc_k (True)
+            @param NGAS: int,
+                Number of active gases to include in the atmosphere
+            @param ID: 1D array,
+                Gas ID for each active gas (using Gas enum)
+            @param ISO: 1D array,
+                Isotope ID for each gas, default 0 for all isotopes in terrestrial relative abundance
+            @param LOCATION: 1D array,
+                List of strings indicating where the .lta or .kta tables are stored for each of the gases
+            @param NWAVE: int,
+                Number of wavelengths included in the K-tables or LBL-tables
+            @param WAVE: 1D array,
+                Wavelengths at which the K-tables or LBL-tables are defined
+            @param NP: int,
+                Number of pressure levels at which the K-tables or LBL-tables were computed
+            @param NT: int,
+                Number of temperature levels at which the K-tables or LBL-tables were computed
+            @param PRESS: 1D array
+                Pressure levels at which the K-tables or LBL-tables were computed (Pa)
+            @param TEMP: 1D array
+                Temperature levels at which the K-tables or LBL-tables were computed (K)
+            @param NG: int,
+                Number of g-ordinates included in the k-tables (NG=1 for line-by-line)
+            @param G_ORD: 1D array,
+                G-ordinates
+            @param DELG: 1D array,
+                Intervals of g-ordinates
+            @param FWHM: real,
+                Full-width at half maximum (only in case of K-tables)
 
 
-        @param LOCATION_LD: 1D array,
-            If ILBL = 1, List of strings indicating the paths to the line databases to use
-        @param LOCATION_PF: 1D array,
-            If ILBL = 1, List of strings indicating the paths to the partition function database to use
-        @param LOCATION_CD: 1D array,
-            If ILBL = 1, List of strings indicating the paths to the continuum database to use
-        @param LINE_DATA_PARAMS: 1D array of tuples
-            IF ILBL = 1, Dictionary including the information required to calculate the absorption cross sections for each gas. The information to include is:
-                - lineshape : Integer indicating the lineshape to use (enum is SpectroscopicLineProfileEnum) (default is VOIGT lineshape).
-                - wn_calc_window : Wavenumber region around a line where the line calculations are performed (default = 25 cm-1).
-                - wn_approx_window : Wavenumber region around a line up to which an approximation for the wings are included (default = 75 cm-1).
-                - amb_gas : List of ambient gases (default = [ans.enum.AmbientGasEnum.AIR]),
-                - s_min : float = -1.0,
-                - s_floor : float = 0.0,
-                - isotopic_abundance : If not None, abundance of each isotope to calculate the overall absorption by the gas (default = None, which uses standard isotopic abundances in the RADTRAN dictionary)
-                - include_pressure_shift : If True, it applies the pressure-induced shift in the position of the lines (default = True)
-                - include_continuum : If True, it applies a pseudo-continuum from weak lines (default = True)
-                - include_lines : If True, it adds the absorption from the lines (default = True)
-                - use_cache : If True, the calculations are optimised using a cache (default = True)
+            @param LOCATION_LD: 1D array,
+                If ILBL = 1, List of strings indicating the paths to the line databases to use
+            @param LOCATION_PF: 1D array,
+                If ILBL = 1, List of strings indicating the paths to the partition function database to use
+            @param LOCATION_CD: 1D array,
+                If ILBL = 1, List of strings indicating the paths to the continuum database to use
+            @param LINE_DATA_PARAMS: 1D array of tuples
+                IF ILBL = 1, Dictionary including the information required to calculate the absorption cross sections for each gas. The information to include is:
+                    - lineshape : Integer indicating the lineshape to use (enum is SpectroscopicLineProfileEnum) (default is VOIGT lineshape).
+                    - wn_calc_window : Wavenumber region around a line where the line calculations are performed (default = 25 cm-1).
+                    - wn_approx_window : Wavenumber region around a line up to which an approximation for the wings are included (default = 75 cm-1).
+                    - amb_gas : List of ambient gases (default = [ans.enum.AmbientGasEnum.AIR]),
+                    - s_min : float = -1.0,
+                    - s_floor : float = 0.0,
+                    - isotopic_abundance : If not None, abundance of each isotope to calculate the overall absorption by the gas (default = None, which uses standard isotopic abundances in the RADTRAN dictionary)
+                    - include_pressure_shift : If True, it applies the pressure-induced shift in the position of the lines (default = True)
+                    - include_continuum : If True, it applies a pseudo-continuum from weak lines (default = True)
+                    - include_lines : If True, it adds the absorption from the lines (default = True)
+                    - use_cache : If True, the calculations are optimised using a cache (default = True)
 
-        
-        Methods
-        -------
-        Spectroscopy_0.edit_WAVE()
-        Spectroscopy_0.edit_K()
-        Spectroscopy_0.write_hdf5()
-        Spectroscopy_0.read_hdf5()
-        Spectroscopy_0.read_lls()
-        Spectroscopy_0.read_kls()
-        Spectroscopy_0.read_header()
-        Spectroscopy_0.read_tables()
-        Spectroscopy_0.write_table_hdf5()
-        Spectroscopy_0.calc_klbl()
-        Spectroscopy_0.calc_k()
-        Spectroscopy_0.calc_klblg()
-        Spectroscopy_0.calc_kg()
+            
+            Methods
+            -------
+            Spectroscopy_0.edit_WAVE()
+            Spectroscopy_0.edit_K()
+            Spectroscopy_0.write_hdf5()
+            Spectroscopy_0.read_hdf5()
+            Spectroscopy_0.read_lls()
+            Spectroscopy_0.read_kls()
+            Spectroscopy_0.read_header()
+            Spectroscopy_0.read_tables()
+            Spectroscopy_0.write_table_hdf5()
+            Spectroscopy_0.calc_klbl()
+            Spectroscopy_0.calc_k()
+            Spectroscopy_0.calc_klblg()
+            Spectroscopy_0.calc_kg()
         """
 
 
@@ -234,9 +238,10 @@ class Spectroscopy_0:
         self.DELG = None      #(NG)
         self.FWHM = None
         
-        self.K = None #(NWAVE,NG,NP,NT,NGAS)
+        self.K = None # (NWAVE,NG,NP,NT,NGAS) for ktables or  (NWAVE,NP,NT,NGAS) for line-by-line
         
         # private attributes
+        self._frozen_attrs = set("_frozen_attrs") # Empty set, all attributes start out as mutable, if in `_frozen_attrs` cannot be reassigned. NOTE: Can be changed via methods.
         self._ilbl = None
         self._ispace = None
         self._iproc = None
@@ -341,8 +346,51 @@ class Spectroscopy_0:
         self._ispace = WaveUnitEnum(value)
     
     
+    def __setattr__(self, attr : str, value : Any):
+        if self.is_frozen_attr(attr):
+            raise AttributeError(f'{self.__class__.__name__} cannot set attribute `{attr}` to a different value as it is frozen.')
+        else:
+            super().__setattr__(attr, value)
     
-
+    def is_equal_attr(self, attr : str, value : Any) -> bool:
+        x = getattr(self, attr)
+        if isinstance(x, np.ndarray):
+            return np.all(x == value)
+        else:
+            return x == value
+    
+    def is_frozen_attr(self, attr : str) -> bool:
+        return hasattr(self,'_frozen_attrs') and attr in self._frozen_attrs
+    
+    def all_frozen_attrs(self, attrs : Iterable[str]) -> bool:
+        return all(self.is_frozen_attr(attr) for attr in attrs)
+    
+    def get_frozen_attrs(self) -> Iterable[str]:
+        return (attr for attr in self._frozen_attrs if attr != '_frozen_attrs')
+    
+    def freeze_attr(self, attr : str) -> Self:
+        self._frozen_attrs.add(attr)
+        return self
+    
+    def freeze_attrs(self, *attrs : Iterable[str]) -> Self:
+        for attr in attrs:
+            self.freeze_attr(attr)
+        return self
+    
+    def thaw_attr(self, attr : str) -> Self:
+        self._frozen_attrs.discard(attr)
+        return self
+    
+    def thaw_attrs(self, *attrs : Iterable[str]) -> Self:
+        for attr in attrs:
+            self.thaw_attr(attr)
+        return self
+    
+    def thaw_all_attrs(self) -> Self:
+        for attr in [x for x in self._frozen_attrs if x != '_frozen_attrs']:
+            self.thaw_attr(attr)
+        return self
+    
     ######################################################################################################
 
     def assess(self):
@@ -529,15 +577,13 @@ class Spectroscopy_0:
         return self
 
     def _set_once(self, attr : str, value):
-        x = getattr(self, attr)
-        if x is None:
+        if self.is_frozen_attr(attr):
+            if not self.is_equal_attr(attr, value):
+                raise ValueError(f'Spectroscopy_0 instance cannot set attrbute `{attr}` to a different value than what it was initially set to. Initial value: {getattr(self,attr)}, attempted value: {value}')
+        else:
             setattr(self, attr, value)
-        elif isinstance(x, np.ndarray):
-            if np.any(x != value):
-                raise ValueError(f'Spectroscopy_0 instance cannot set attrbute `{attr}` to a different value than what it was initially set to. Initial value: {x}, new value: {value}')
-        elif (x != value):
-            raise ValueError(f'Spectroscopy_0 instance cannot set attrbute `{attr}` to a different value than what it was initially set to. Initial value: {x}, new value: {value}')
-
+            self.freeze_attr(attr)
+        
     def _append_to(self, attr : str, value, dtype):
         x = getattr(self, attr)
         if x is None:
@@ -730,7 +776,7 @@ class Spectroscopy_0:
 
                 if((self.ILBL==SpectralCalculationModeEnum.K_TABLES) or (self.ILBL==SpectralCalculationModeEnum.LINE_BY_LINE_TABLES)):
                     dt = h5py.special_dtype(vlen=str)
-                    dset = h5py_helper.store_data(grp, 'LOCATION', self._locations._raw_paths,dtype=dt) # do not save the redirected paths.
+                    dset = h5py_helper.store_data(grp, 'LOCATION', [archnemesis_indirect_path(x) for x in self._locations._raw_paths], dtype=dt) # do not save the redirected paths.
                     dset.attrs['title'] = "Location of the pre-tabulated tables"
 
                 if self.ILBL==SpectralCalculationModeEnum.LINE_BY_LINE_RUNTIME:
@@ -742,15 +788,15 @@ class Spectroscopy_0:
                     dset.attrs['title'] = "Isotope ID of the gaseous species"
 
                     dt = h5py.special_dtype(vlen=str)
-                    dset = h5py_helper.store_data(grp, 'LOCATION_LD', self._locations_ld._raw_paths,dtype=dt) # do not save the redirected paths.
+                    dset = h5py_helper.store_data(grp, 'LOCATION_LD', [archnemesis_indirect_path(x) for x in self._locations_ld._raw_paths], dtype=dt) # do not save the redirected paths.
                     dset.attrs['title'] = "Location of the line database files for each gas"
 
                     dt = h5py.special_dtype(vlen=str)
-                    dset = h5py_helper.store_data(grp, 'LOCATION_PF', self._locations_pf._raw_paths,dtype=dt) # do not save the redirected paths.
+                    dset = h5py_helper.store_data(grp, 'LOCATION_PF', [archnemesis_indirect_path(x) for x in self._locations_pf._raw_paths], dtype=dt) # do not save the redirected paths.
                     dset.attrs['title'] = "Location of the partition function database files for each gas"
 
                     dt = h5py.special_dtype(vlen=str)
-                    dset = h5py_helper.store_data(grp, 'LOCATION_CD', self._locations_cd._raw_paths,dtype=dt) # do not save the redirected paths.
+                    dset = h5py_helper.store_data(grp, 'LOCATION_CD', [archnemesis_indirect_path(x) for x in self._locations_cd._raw_paths], dtype=dt) # do not save the redirected paths.
                     dset.attrs['title'] = "Location of the pseudo-continuum database files for each gas"
 
 
@@ -860,7 +906,7 @@ class Spectroscopy_0:
                             assert LOCATION_LD1.shape == (self.NGAS), 'error :: LOCATION_LD must be (NGAS) for ILBL=1 (LINE_BY_LINE_RUNTIME)'
                         LOCATION_LD = []
                         for igas in range(self.NGAS):
-                            LOCATION_LD.append(LOCATION_LD1[igas].decode('ascii'))
+                            LOCATION_LD.append(archnemesis_resolve_path(LOCATION_LD1[igas].decode('ascii')))
                         self.LOCATION_LD = LOCATION_LD
 
                         LOCATION_PF1 = h5py_helper.retrieve_data(f, name+'/LOCATION_PF', default=None)
@@ -872,7 +918,7 @@ class Spectroscopy_0:
                             assert LOCATION_PF1.shape == (self.NGAS), 'error :: LOCATION_PF must be (NGAS) for ILBL=1 (LINE_BY_LINE_RUNTIME)'
                             LOCATION_PF = []
                             for igas in range(self.NGAS):
-                                LOCATION_PF.append(LOCATION_PF1[igas].decode('ascii'))
+                                LOCATION_PF.append(archnemesis_resolve_path(LOCATION_PF1[igas].decode('ascii')))
                         self.LOCATION_PF = LOCATION_PF
 
 
@@ -885,7 +931,7 @@ class Spectroscopy_0:
                             assert LOCATION_CD1.shape == (self.NGAS), 'error :: LOCATION_CD must be (NGAS) for ILBL=1 (LINE_BY_LINE_RUNTIME)'
                             LOCATION_CD = []
                             for igas in range(self.NGAS):
-                                LOCATION_CD.append(LOCATION_CD1[igas].decode('ascii'))
+                                LOCATION_CD.append(archnemesis_resolve_path(LOCATION_CD1[igas].decode('ascii')))
                         self.LOCATION_CD = LOCATION_CD
 
 
@@ -947,10 +993,10 @@ class Spectroscopy_0:
                             LOCATION1 = []
                         LOCATION = ['']*self.NGAS
                         for igas in range(self.NGAS):
-                            LOCATION[igas] = LOCATION1[igas].decode('ascii')
+                            LOCATION[igas] = archnemesis_resolve_path(LOCATION1[igas].decode('ascii'))
                         self.LOCATION = LOCATION
                         
-                        #Reading the header information
+                        # Reading the header information
                         self.read_header()
                     
     ######################################################################################################
@@ -1389,6 +1435,7 @@ class Spectroscopy_0:
                 if extx==0:
                     
                     self.ONLINE = False  #With .lta tables we read them and store them on memory
+                    _lgr.info('Reading line-by-line table and storing in memory...')
                     
                     #Now reading the head of the binary files included in the .lls file
                     nwavelta = np.zeros(self.NGAS,dtype='int')
@@ -1430,6 +1477,7 @@ class Spectroscopy_0:
                 elif extx==1:
                     
                     self.ONLINE = True   #With .h5 tables we read them online when making the calculations
+                    _lgr.info('Reading line-by-line table when making the calculations...')
                     
                     #Now reading the head of the HDF5 files
                     nwavelta = np.zeros(self.NGAS,dtype='int')
@@ -1438,9 +1486,7 @@ class Spectroscopy_0:
                     gasIDlta = np.zeros(self.NGAS,dtype='int')
                     isoIDlta = np.zeros(self.NGAS,dtype='int')
                     for i in range(self.NGAS):
-                        ilbl,wave,npress,ntemp,gasID,isoID,presslevels,templevels = read_header_lta_hdf5(self.LOCATION[i])
-                        if ilbl!=SpectralCalculationModeEnum.LINE_BY_LINE_TABLES:
-                            raise ValueError('error :: ILBL in look-up tables must be the same as in Spectroscopy class')
+                        wave,npress,ntemp,gasID,isoID,presslevels,templevels = read_header_lta_hdf5(self.LOCATION[i])
                         nwavelta[i] = len(wave)
                         npresslta[i] = npress
                         ntemplta[i] = ntemp
@@ -1470,7 +1516,7 @@ class Spectroscopy_0:
             self.ISO = np.zeros((0,),dtype=int)
 
     ######################################################################################################
-    def read_tables(self, wavemin=0., wavemax=1.0e10, wavedelta=1.0):
+    def read_tables(self, wavemin=0.0, wavemax=np.inf):
         """
         Reads the .kta or .lta tables and stores the results into this class
         
@@ -1483,24 +1529,22 @@ class Spectroscopy_0:
             Minimum wavenumber (cm-1) or wavelength (um)
         @param wavemax: real
             Maximum wavenumber (cm-1) or wavelength (um)
-        @param wavedelta: real
-            Wave step wavenumber (cm-1) or wavelength (um) if `self.WAVE` is not defined
         """
         
-        _lgr.info('Reading tables')
+        _lgr.detail('Reading tables')
         
         if self.ILBL==SpectralCalculationModeEnum.LINE_BY_LINE_RUNTIME:
 
             if not hasattr(self, 'LINE_DATA'):
                 raise AttributeError('Line-by-line RUNTIME calculation requires `LINE_DATA` attribute to already be created when reading tables.')
             
-            _lgr.info('RUNTIME calculation is loading desired wavenumber range from databases')
+            _lgr.detail('RUNTIME calculation is loading desired wavenumber range from databases')
             self.NG = 1
             self.G_ORD = np.array([0.])
             self.DELG = np.array([1.0])
             
             for igas in range(len(self.ID)):
-                _lgr.info(f'Reading table {self.LOCATION_LD[igas]=} {wavemin=} {wavemax=}')
+                _lgr.detail(f'Reading table {self.LOCATION_LD[igas]=} {wavemin=} {wavemax=}')
                 self.LINE_DATA[igas].set_params(
                     vmin = wavemin, 
                     vmax = wavemax,
@@ -1526,10 +1570,15 @@ class Spectroscopy_0:
             iwh = self.NWAVE - 1
 
         wave1 = self.WAVE[iwl:iwh + 1]
-        self.NWAVE = len(wave1)
-        self.WAVE = wave1
+        try:
+            self.thaw_attrs('NWAVE', 'WAVE')
+            self.NWAVE = len(wave1)
+            self.WAVE = wave1
+        finally:
+            self.freeze_attrs('NWAVE', 'WAVE')
 
         if self.ONLINE==False:
+            
             #Tables must be read and stored on memory
 
             #Using the tables already read by this process, if the same tables and wavelengths were requested before
@@ -1543,7 +1592,7 @@ class Spectroscopy_0:
 
                 kstore = np.zeros([self.NWAVE,self.NG,self.NP,self.NT,self.NGAS])
                 for igas in range(self.NGAS):
-                    _lgr.info(f'Reading table {self.LOCATION[igas]=} {wavemin=} {wavemax=}')
+                    _lgr.detail(f'Reading table {self.LOCATION[igas]=} {wavemin=} {wavemax=}')
                     gasID,isoID,nwave,wave,fwhm,ng,g_ord,del_g,npress,presslevels,ntemp,templevels,k_g = read_ktable(self.LOCATION[igas],self.WAVE.min(),self.WAVE.max())
                     kstore[:,:,:,:,igas] = k_g[:,:,:,:]
                 self.edit_K(kstore)
@@ -1552,8 +1601,11 @@ class Spectroscopy_0:
             elif self.ILBL==SpectralCalculationModeEnum.LINE_BY_LINE_TABLES: #LBL-tables
                 kstore = np.zeros([self.NWAVE,self.NP,abs(self.NT),self.NGAS])
                 for igas in range(self.NGAS):
-                    _lgr.info(f'Reading table {self.LOCATION[igas]=} {wavemin=} {wavemax=}')
-                    npress,ntemp,gasID,isoID,presslevels,templevels,nwave,wave,k = read_lbltable(self.LOCATION[igas],self.WAVE.min(),self.WAVE.max())
+                    _lgr.detail(f'Reading table {self.LOCATION[igas]=} {wavemin=} {wavemax=}')
+                    with LblTableFile(Path(self.LOCATION[igas]).with_suffix('.lta'), 'r') as f:
+                        gasID, isoID, wavenumbers, pressures, temperatures, k = f.read(wave_min=self.WAVE.min(), wave_max=self.WAVE.max())
+                        
+                    #npress,ntemp,gasID,isoID,presslevels,templevels,nwave,wave,k = read_lbltable(self.LOCATION[igas],self.WAVE.min(),self.WAVE.max())
                     kstore[:,:,:,igas] = k[:,:,:]
                 self.edit_K(kstore)
 
@@ -1635,8 +1687,12 @@ class Spectroscopy_0:
 
         if self.ILBL!=SpectralCalculationModeEnum.LINE_BY_LINE_RUNTIME:
 
-            self.NWAVE = len(iwaves)
-            self.WAVE = self.WAVE[iwaves]
+            try:
+                self.thaw_attrs('NWAVE', 'WAVE')
+                self.NWAVE = len(iwaves)
+                self.WAVE = self.WAVE[iwaves]
+            finally:
+                self.freeze_attrs('NWAVE', 'WAVE')
 
             if self.ONLINE is False:
                 #Tables must be read and stored on memory
@@ -1661,8 +1717,6 @@ class Spectroscopy_0:
         filename :: Name of the look-up table file (without .h5)
         """
         
-        import h5py
-        
         #Identifying the location of the gas in the Spectroscopy class
         igas = np.where( (self.ID==ID) & (self.ISO==ISO) )[0]
         if len(igas)==0:
@@ -1674,46 +1728,8 @@ class Spectroscopy_0:
         
         if self.ILBL==SpectralCalculationModeEnum.LINE_BY_LINE_TABLES:
             
-            if os.path.exists(filename+'.h5')==True:
-                os.remove(filename+'.h5')
-            
-            with h5py.File(filename+'.h5','w') as f:
-            
-                #Writing the header information
-                dset = h5py_helper.store_data(f, 'ILBL', data=self.ILBL)
-                dset.attrs['title'] = "Spectroscopy calculation type"
-                if self.ILBL==SpectralCalculationModeEnum.K_TABLES:
-                    dset.attrs['type'] = 'Correlated-k pre-tabulated look-up tables'
-                elif self.ILBL==SpectralCalculationModeEnum.LINE_BY_LINE_TABLES:
-                    dset.attrs['type'] = 'Line-by-line pre-tabulated look-up tables'
-                else:
-                    raise ValueError('error :: ILBL must be 0 or 2')
-                    
-                dset = h5py_helper.store_data(f, 'ID', data=ID)
-                dset.attrs['title'] = "ID of the gaseous species"
-
-                dset = h5py_helper.store_data(f, 'ISO', data=ISO)
-                dset.attrs['title'] = "Isotope ID of the gaseous species"
-                
-                dset = h5py_helper.store_data(f, 'WAVE', data=self.WAVE)
-                dset.attrs['title'] = "Spectral points at which the cross sections are defined"
-                
-                dset = h5py_helper.store_data(f, 'NP', data=self.NP)
-                dset.attrs['title'] = "Number of pressure levels at which the look-up table is tabulated"
-                
-                dset = h5py_helper.store_data(f, 'NT', data=self.NT)
-                dset.attrs['title'] = "Number of temperature levels at which the look-up table is tabulated"
-                
-                dset = h5py_helper.store_data(f, 'PRESS', data=self.PRESS)
-                dset.attrs['title'] = "Pressure levels at which the look-up table is tabulated / atm"
-                
-                dset = h5py_helper.store_data(f, 'TEMP', data=self.TEMP)
-                dset.attrs['title'] = "Temperature levels at which the look-up table is tabulated / K"
-                
-                #Writing the coefficients
-                dset = h5py_helper.store_data(f, 'K', data=self.K[:,:,:,igas])
-                dset.attrs['title'] = "Tabulated cross sections / cm2 multiplied by a factor of 1.0 x 10^20"
-            
+            with LblTableFile(Path(filename).with_suffix('.h5'), 'w') as f:
+                f.write(ID, ISO, self.WAVE, self.PRESS, self.TEMP, self.K[:,:,:,igas])
         else:
             
             raise ValueError('error in write_table_hdf5 :: selected ILBL has not been implemented yet (only ILBL=2 is currently working)')
@@ -2183,7 +2199,7 @@ class Spectroscopy_0:
             temp : np.ndarray,
             amb_frac : float | np.ndarray = 0.0, # [N_ambient_gasses] or [NGAS,N_ambient_gasses]
             wave : None | np.ndarray = None,
-    ) -> np.ndarray:
+    ) -> np.ndarray: # [NWAVE, NPOINTS, NGAS]
         """
         Calculate the absorption coefficient at a given pressure and temperature
         from the LineData class
@@ -2253,7 +2269,7 @@ class Spectroscopy_0:
                 p_l = press[ipoint]
                 t_l = temp[ipoint]
 
-                k[:,ipoint,igas]= self.LINE_DATA[igas].calculate_monochromatic_absorption(
+                k[:,ipoint,igas] = self.LINE_DATA[igas].calculate_monochromatic_absorption(
                     wave_grid=wave,            # wavenumbers or wavelengths
                     t_calc=t_l,                # kelvin
                     p_calc=p_l,                # Atmospheres
@@ -2269,10 +2285,9 @@ class Spectroscopy_0:
                     include_lines = line_data_params.include_lines,
                     include_continuum = line_data_params.include_continuum,
                     include_pressure_shift=line_data_params.include_pressure_shift, # whether to include pressure shift in the line positions
-                    #use_cache = line_data_params.use_cache,
-                    use_cache = False,
+                    use_cache = line_data_params.use_cache,
                 )
-
+        
         return k
 
 
@@ -2525,34 +2540,21 @@ def read_ltahead(filename):
         Name of the .lta file
     """
 
-    #Opening file
-    if not filename.endswith('.lta'):
-        filename += '.lta'
+    with LblTableFile(Path(filename).with_suffix('.lta'), 'r') as f:
+        gasID, isoID, waves, pressures, temperatures, k = f.read_header()
     
-    with open(archnemesis_resolve_path(filename), 'rb') as f:
-        
-        _ = int(np.fromfile(f,dtype='int32',count=1)[0]) # irec0
-        nwave = np.fromfile(f,dtype='int32',count=1)[0]
-        vmin = np.fromfile(f,dtype='float32',count=1)[0]
-        delv = np.fromfile(f,dtype='float32',count=1)[0]
-        npress = int(np.fromfile(f,dtype='int32',count=1)[0])
-        ntemp = int(np.fromfile(f,dtype='int32',count=1)[0])
-        gasID = int(np.fromfile(f,dtype='int32',count=1)[0])
-        isoID = int(np.fromfile(f,dtype='int32',count=1)[0])
-        
-        # Convert explicitly rounding to 7 decimals (float32 precision)
-        vmin = np.round(np.float64(vmin), decimals=7)
-        delv = np.round(np.float64(delv), decimals=7)
+    return (
+        waves.size, 
+        np.min(waves[0]), 
+        np.abs(np.diff(waves)[0]),
+        pressures.size, 
+        temperatures.shape[-1] * (-1 if temperatures.ndim == 2 else 1), 
+        gasID, 
+        isoID, 
+        pressures, 
+        temperatures
+    )
 
-        presslevels = np.fromfile(f,dtype='float32',count=npress)
-        if ntemp > 0:
-            templevels = np.fromfile(f,dtype='float32',count=ntemp)
-        else:
-            templevels = np.zeros((npress,2))
-            for i in range(npress):
-                templevels[i] = np.fromfile(f,dtype='float32',count=-ntemp)
-
-    return nwave,vmin,delv,npress,ntemp,gasID,isoID,presslevels,templevels
 
 
 ###############################################################################################
@@ -2651,7 +2653,6 @@ def read_header_lta_hdf5(filename):
 
         OUTPUTS :
 
-            ilbl :: Look-up table type (0 - correlated-k ; 2 - line-by-line)
             wave :: Wavelength (um) / Wavenumber (cm-1) array
             npress :: Number of pressure levels
             ntemp :: Number of temperature levels
@@ -2662,32 +2663,17 @@ def read_header_lta_hdf5(filename):
             
         CALLING SEQUENCE:
 
-            ilbl,wave,npress,ntemp,gasID,isoID,presslevels,templevels = read_header_lta_hdf5(filename)
+            wave,npress,ntemp,gasID,isoID,presslevels,templevels = read_header_lta_hdf5(filename)
 
         MODIFICATION HISTORY : Juan Alday (29/04/2023)
     """
     
-    import h5py
     
-    #Opening file
-    filename = filename if filename.endswith('.h5') else (filename+'.h5')
-
-    with h5py.File(filename,'r') as f:
-
-        ilbl = h5py_helper.retrieve_data(f, 'ILBL', np.int32)
-        if ilbl==SpectralCalculationModeEnum.LINE_BY_LINE_TABLES:
-            wave = h5py_helper.retrieve_data(f, 'WAVE', np.array)
-            npress = h5py_helper.retrieve_data(f, 'NP', np.int32)
-            ntemp = h5py_helper.retrieve_data(f, 'NT', np.int32)
-            gasID = h5py_helper.retrieve_data(f, 'ID', np.int32)
-            isoID = h5py_helper.retrieve_data(f, 'ISO', np.int32)
-            presslevels = h5py_helper.retrieve_data(f, 'PRESS', np.array)
-            templevels = h5py_helper.retrieve_data(f, 'TEMP', np.array)
-        else:
-            raise ValueError('error in read_header_lta_hdf5 :: the defined ilbl in the look-up table must be 2')
-        
-
-    return ilbl,wave,npress,ntemp,gasID,isoID,presslevels,templevels
+    with LblTableFile(Path(filename).with_suffix('.h5'), 'r') as f:
+        gasID, isoID, wavenumbers, pressures, temperatures, _ = f.read_header()
+    
+    return wavenumbers, pressures.size, temperatures.size, gasID, isoID, pressures, temperatures
+    
 
 
 ###############################################################################################
@@ -2725,76 +2711,12 @@ def read_lbltable(filename,wavemin,wavemax):
         MODIFICATION HISTORY : Juan Alday (25/09/2019)
 
     """
-    #Opening file
-    if not filename.endswith('.lta'):
-        filename += '.lta'
+    with LblTableFile(Path(filename).with_suffix('.lta'), 'r') as f:
+        gasID, isoID, wavenumbers, pressures, temperatures, opacities = f.read()
     
-    _lgr.debug(f'{filename=}')
-    with open(archnemesis_resolve_path(filename), 'rb') as f:
-
-        #nbytes_int32 = 4
-        nbytes_float32 = 4
-
-        #Reading header
-        irec0 = np.fromfile(f,dtype='int32',count=1)[0]
-        _lgr.debug(f'{irec0=}')
-        nwavelta = np.fromfile(f,dtype='int32',count=1)[0]
-        _lgr.debug(f'{nwavelta=}')
-        vmin = np.fromfile(f,dtype='float32',count=1)[0]
-        _lgr.debug(f'{vmin=}')
-        delv = np.fromfile(f,dtype='float32',count=1)[0]
-        _lgr.debug(f'{delv=}')
-        npress = np.fromfile(f,dtype='int32',count=1)[0]
-        _lgr.debug(f'{npress=}')
-        ntemp = np.fromfile(f,dtype='int32',count=1)[0]
-        _lgr.debug(f'{ntemp=}')
-        gasID = np.fromfile(f,dtype='int32',count=1)[0]
-        _lgr.debug(f'{gasID=}')
-        isoID = np.fromfile(f,dtype='int32',count=1)[0]
-        _lgr.debug(f'{isoID=}')
-
-        # Convert explicitly rounding to 7 decimals (float32 precision)
-        vmin = np.round(np.float64(vmin), decimals=7)
-        delv = np.round(np.float64(delv), decimals=7)
-
-        presslevels = np.fromfile(f,dtype='float32',count=npress)
-        
-        if ntemp > 0:
-            templevels = np.fromfile(f,dtype='float32',count=ntemp)
-        else:
-            templevels = np.zeros((npress,2))
-            for i in range(npress):
-                templevels[i] = np.fromfile(f,dtype='float32',count=-ntemp)
-
-        #Calculating the wavenumbers to be read
-        vmax = vmin + delv * (nwavelta-1)
-        wavelta = np.linspace(vmin,vmax,nwavelta)
-
-        wn_idxs = np.nonzero( (wavemin<=wavelta) & (wavelta<=wavemax) )[0]
-        _lgr.debug(f'{wn_idxs=}')
-        
-        nwave = len(wn_idxs)
-        wave = np.zeros(nwave)
-        wave[:] = wavelta[wn_idxs]
-
-        #Reading the absorption coefficients
-        #######################################
-        k = np.zeros([nwave,npress,abs(ntemp)], dtype=np.float64)
-
-        #Jumping until we get to the minimum wavenumber
-        njump = npress*abs(ntemp)*(wn_idxs[0])
-        ioff = njump*nbytes_float32 + (irec0-1)*nbytes_float32
-        f.seek(ioff,0)
-
-        #Reading the coefficients we require
-        k_out = np.fromfile(f,dtype='float32',count=abs(ntemp)*npress*nwave)
-        il = 0
-        for ik in range(nwave):
-            for i in range(npress):
-                k[ik,i,:] = (k_out[il:il+abs(ntemp)] / BINARY_K_ABS_PACK_INTO_FLOAT_FACTOR)
-                il = il + abs(ntemp)
+    wave_mask = (wavenumbers >= wavemin) & (wavenumbers <= wavemax)
     
-    return npress,ntemp,gasID,isoID,presslevels,templevels,nwave,wave,k
+    return pressures.size,temperatures.size,gasID,isoID,pressures,temperatures,np.count_nonzero(wave_mask),wavenumbers[wave_mask],opacities[wave_mask]
 
 
 ###############################################################################################
@@ -2922,105 +2844,6 @@ def read_ktable(filename,wavemin,wavemax):
 
     return gasID,isoID,nwave,wave,fwhm,ng,g_ord,del_g,npress,presslevels,ntemp,templevels,k_g
 
-######################################################################################################
-
-def write_lbltable(filename,npress,ntemp,gasID,isoID,presslevels,templevels,nwave,vmin,delv,k,DOUBLE=False):
-
-    """
-        FUNCTION NAME : write_lbltable()
-
-        DESCRIPTION : Read a .lta file (binary file) with the information about the absorption cross-section
-                      of a given gas at different pressure and temperature levels
-
-        INPUTS :
-
-            filename :: Name of the file (supposed to have a .kta extension)
-
-        OPTIONAL INPUTS:
-
-            DOUBLE :: If True, the parameters are written with double precision (double) rather than single (float)
-
-        OUTPUTS :
-
-            npress :: Number of pressure levels
-            ntemp :: Number of temperature levels
-            gasID :: NEMESIS gas ID (see manual)
-            isoID :: NEMESIS isotopologue ID (0 for all isotopes)
-            presslevels(npress) :: Pressure levels (atm)
-            templevels(ntemp) :: Temperature levels (K)
-            nwave :: Number of spectral points in lbl-table
-            vmin :: Minimum wavelength/wavenumber (um/cm-1)
-            delv :: Wavelength/wavenumber step (um/cm-1)
-            k(nwave,npress,ntemp) :: Absorption cross-section (cm2)
-
-        CALLING SEQUENCE:
-
-            write_lbltable(filename,npress,ntemp,gasID,isoID,presslevels,templevels,nwave,vmin,delv,k)
-
-        MODIFICATION HISTORY : Juan Alday (06/08/2021)
-
-    """
-
-    import struct
-
-    #Opening file
-    if not filename.endswith('.lta'):
-        filename += '.lta'
-    
-    if np.any(presslevels < 0):
-        raise ValueError("error in write_lbltable :: Pressure levels must be non-negative")
-
-    with open(archnemesis_resolve_path(filename), 'wb') as f:
-
-        irec0 = 9 + npress + ntemp    #Don't know why this 9 is like this, but it works for a Linux/Ubuntu machine
-        bin=struct.pack('i',irec0) #IREC0
-        f.write(bin)
-
-        bin=struct.pack('i',nwave) #NWAVE
-        f.write(bin)
-
-        if DOUBLE==True:
-            df = 'd'
-        else:
-            df = 'f'
-
-        bin=struct.pack(df,vmin) #VMIN
-        f.write(bin)
-
-        bin=struct.pack(df,delv) #DELV
-        f.write(bin)
-
-        bin=struct.pack('i',npress) #NPRESS
-        f.write(bin)
-
-        bin=struct.pack('i',ntemp) #NTEMP
-        f.write(bin)
-
-        bin=struct.pack('i',gasID) #GASID
-        f.write(bin)
-
-        bin=struct.pack('i',isoID) #ISOID
-        f.write(bin)
-
-        myfmt=df*len(presslevels)
-        bin=struct.pack(myfmt,*presslevels) #PRESSLEVELS
-        f.write(bin)
-
-        myfmt=df*len(templevels)
-        bin=struct.pack(myfmt,*templevels) #TEMPLEVELS
-        f.write(bin)
-
-        for i in range(nwave):
-            for j in range(npress):
-                tmp = k[i,j,:] * BINARY_K_ABS_PACK_INTO_FLOAT_FACTOR
-                
-                # Use NumPy's tobytes instead of struct.pack
-                if DOUBLE:
-                    f.write(tmp.astype(np.float64).tobytes())
-                else:
-                    f.write(tmp.astype(np.float32).tobytes())
-
-    
 ###############################################################################################
 def write_ktable(filename,gasID,isoID,g_ord,del_g,presslevels,templevels,nwave,vmin,delv,fwhm,k_g,wave=None):
     """
@@ -3198,6 +3021,7 @@ def interpolate_k_values(npoints, NGAS, NWAVEC, precomputed_indices, precomputed
 
 ######################################################################################################
 
+
 def calc_lbltable(outname,                       #Name of the output .lta file
                   gasID,isoID,                   #Gas information
                   npress,p0,pn,                  #Pressure grid
@@ -3272,15 +3096,18 @@ def calc_lbltable(outname,                       #Name of the output .lta file
 
     from joblib import Parallel, delayed
 
+    outpath = Path(outname).with_suffix('.h5' if write_hdf5 else '.lta')
 
     #Initialising spectroscopy class
     Spectroscopy  = ans.Spectroscopy_0(ILBL=1)
-    Spectroscopy.NGAS = 0
+    Spectroscopy.NGAS = 0 # Will be incremented later
     Spectroscopy.ISPACE = ispace
 
     #Calculating spectral points
     wavemax = wavemin + delwave * (nwave - 1)
     waves = np.linspace( wavemin , wavemax , nwave )
+
+    
 
     #Defining line data parameters
     line_data_params = ans.MolLineDataParams(
@@ -3292,7 +3119,7 @@ def calc_lbltable(outname,                       #Name of the output .lta file
         s_floor=0.0,
         amb_gas=[ans.enum.AmbientGasEnum.AIR],
     )
-
+    
     #Editing class
     Spectroscopy.add_line_by_line_runtime(
             mol_id=gasID,
@@ -3346,7 +3173,7 @@ def calc_lbltable(outname,                       #Name of the output .lta file
     if n_cores == 1:
         
         for ichunk in range(n_chunks):
-            k[chunks[ichunk],:,:,:] = calc_lbltable_chunk(chunks[ichunk],copy.deepcopy(Spectroscopy),self_frac)
+            k[chunks[ichunk],:,:,:] = calc_lbltable_chunk(chunks[ichunk],copy.deepcopy(Spectroscopy).thaw_all_attrs(),self_frac)
     
     elif n_cores > 1:
 
@@ -3354,7 +3181,7 @@ def calc_lbltable(outname,                       #Name of the output .lta file
         results = Parallel(n_jobs=n_cores, prefer="threads")(
             delayed(calc_lbltable_chunk)(
                 chunks[ichunk],
-                copy.deepcopy(Spectroscopy),
+                copy.deepcopy(Spectroscopy).thaw_all_attrs(),
                 self_frac
             )
             for ichunk in range(n_chunks)
@@ -3372,12 +3199,8 @@ def calc_lbltable(outname,                       #Name of the output .lta file
     #Writing the look-up table
     ############################################################################
 
-    if write_hdf5:
-        Spectroscopy.ILBL = SpectralCalculationModeEnum.LINE_BY_LINE_TABLES
-        Spectroscopy.write_table_hdf5(gasID,isoID,outname)
-    else:
-        write_lbltable(outname,npress,ntemp,gasID,isoID,Spectroscopy.PRESS,Spectroscopy.TEMP,nwave,wavemin,delwave,k,DOUBLE=False)
-
+    with LblTableFile(outpath, 'w') as f:
+        f.write(gasID, isoID, np.linspace(wavemin, wavemin+(delwave*(nwave-1)), nwave), Spectroscopy.PRESS, Spectroscopy.TEMP, np.sum(k,axis=-1))
 
 ######################################################################################################
 
@@ -3385,6 +3208,8 @@ def calc_lbltable_chunk(iwaves,Spectroscopy,self_frac):
 
     Spectroscopy.NWAVE = len(iwaves)
     Spectroscopy.WAVE = Spectroscopy.WAVE[iwaves]
+    
+    Spectroscopy.freeze_attrs('NWAVE','WAVE')
 
     if Spectroscopy.ISPACE == 0:
         unit = 'cm-1'
@@ -3397,15 +3222,17 @@ def calc_lbltable_chunk(iwaves,Spectroscopy,self_frac):
     for i in range(Spectroscopy.NP):
         _lgr.info(f'({i+1}/{Spectroscopy.NP}) Pressure level {Spectroscopy.PRESS[i]:.2e} atm')
         pressx = np.ones(Spectroscopy.NT) * Spectroscopy.PRESS[i]
-        k[:,i,:,0] = Spectroscopy.calc_klbl_online(
+        k[:,i,:,:] = Spectroscopy.calc_klbl_online(
             Spectroscopy.NT,
             pressx,
             Spectroscopy.TEMP,
-            amb_frac=1.-self_frac)[:,:,0]
+            amb_frac=1.-self_frac
+        )[:,:,:]
 
     return k
 
 ############################################################################################################################################
+
 
 def calc_ktable(outname,                       #Name of the output .Kta file
                 gasID,isoID,                   #Gas information
@@ -3482,6 +3309,9 @@ def calc_ktable(outname,                       #Name of the output .Kta file
     @param n_cores: int
         Number of cores to use in the calculations (if >1, parallel processes are used. maximum value is n_chunks)
     """
+    
+    # See: "A Description of the Correlated k Distribution Method for Modeling Nongray Gaseous Absorption, Thermal Emission, and Multiple Scattering in Vertically Inhomogeneous Atmospheres" Lacis and Oinas (20 May 1991) Journal of Geophysical Research
+    # For a decent walkthrough of the process
 
     from joblib import Parallel, delayed
     import copy
@@ -3591,28 +3421,35 @@ def calc_ktable(outname,                       #Name of the output .Kta file
     if n_cores == 1:
         
         for ichunk in range(n_chunks):
-            k_coefficients[chunks[ichunk],:,:,:] = calc_ktable_chunk(chunks[ichunk],Spectroscopy,Spectroscopy_LBL,self_frac,Measurement)
+            k_coefficients[chunks[ichunk],:,:,:], total_fail_count = calc_ktable_chunk(chunks[ichunk],Spectroscopy,Spectroscopy_LBL.thaw_all_attrs(),self_frac,Measurement)
     
     elif n_cores > 1:
-
+        total_fail_count = 0
         # Calculate each wavelength chunk in parallel
         results = Parallel(n_jobs=n_cores, prefer="threads")(
             delayed(calc_ktable_chunk)(
                 chunks[ichunk],
                 Spectroscopy,
-                copy.deepcopy(Spectroscopy_LBL),
+                copy.deepcopy(Spectroscopy_LBL).thaw_all_attrs(),
                 self_frac,
                 Measurement,
+                job_id = ichunk,
             )
             for ichunk in range(n_chunks)
         )
 
         # Assemble the final array
-        for ichunk, result in enumerate(results):
+        for ichunk, (result, i_fail_count) in enumerate(results):
             k_coefficients[chunks[ichunk], :, :, :] = result
+            total_fail_count += i_fail_count
 
     else:
         raise ValueError("n_cores must be a positive integer")
+
+    if total_fail_count < 0.01*k_coefficients.size:
+        _lgr.info(f'Correlated-k calculation failed error check metric on {total_fail_count}/{k_coefficients.size} occations [{100*total_fail_count/k_coefficients.size:.2f} %]')
+    else:
+        _lgr.error(f'Correlated-k calculation failed error check metric on {total_fail_count}/{k_coefficients.size} occations [{100*total_fail_count/k_coefficients.size:.2f} %]. You may need to increase the number of G ordinates used in the correlated-k calculation.')
 
     Spectroscopy.K = k_coefficients[:,:,:,:,np.newaxis]
 
@@ -3626,7 +3463,10 @@ def calc_ktable(outname,                       #Name of the output .Kta file
 
 #######################################################################################################################################################################################################
 
-def calc_ktable_chunk(iwaves,Spectroscopy,Spectroscopy_LBL,self_frac,Measurement):
+def calc_ktable_chunk(iwaves,Spectroscopy,Spectroscopy_LBL,self_frac,Measurement, job_id=-1) -> tuple[np.ndarray, int]:
+
+    fail_metric_percent = 1.0
+    n_fail_count = 0
 
     iwavemin = iwaves[0]
     iwavemax = iwaves[-1]
@@ -3644,7 +3484,7 @@ def calc_ktable_chunk(iwaves,Spectroscopy,Spectroscopy_LBL,self_frac,Measurement
     vchunkmean = np.mean(Spectroscopy.WAVE[iwaves])
 
     #Downloading the line data for the required spectral range
-    _lgr.info(f'Selecting lines in the spectral range {vchunkmin:.2f} - {vchunkmax:.2f} for the calculations')
+    _lgr.info(f'{job_id=} :: Selecting lines in the spectral range {vchunkmin:.2f} - {vchunkmax:.2f} for the calculations')
 
     linedata = Spectroscopy_LBL.LINE_DATA[0]
     lineparams = Spectroscopy_LBL.LINE_DATA_PARAMS[0]
@@ -3693,14 +3533,17 @@ def calc_ktable_chunk(iwaves,Spectroscopy,Spectroscopy_LBL,self_frac,Measurement
             ncalc = int((vchunkmax-vchunkmin)/delv_calc)
             wavecalc = np.linspace(vchunkmin,vchunkmax,ncalc)  
 
-            _lgr.info(f'Calculating k-coefficients at p = {pressx} atm and t = {tempx} K. Number of spectral points in lbl calculations = {ncalc} with a resolution of {delv_calc}')
+            _lgr.info(f'{job_id=} :: Calculating k-coefficients at p = {pressx} atm and t = {tempx} K. Number of spectral points in lbl calculations = {ncalc} with a resolution of {delv_calc}')
 
             #Calculating the absorption coefficients at the line-by-line level for the given pressure and temperature
             Spectroscopy_LBL.NWAVE = ncalc
             Spectroscopy_LBL.WAVE = wavecalc
-
+            
+            Spectroscopy_LBL.freeze_attrs('NWAVE','WAVE')
             kabs = Spectroscopy_LBL.calc_klbl_online(1,[pressx],[tempx],amb_frac=1.-self_frac)[:,0,0]
-
+            Spectroscopy_LBL.thaw_attrs('NWAVE','WAVE')
+            
+            
             iwavex = 0
             for iwave in iwaves:
 
@@ -3731,11 +3574,22 @@ def calc_ktable_chunk(iwaves,Spectroscopy,Spectroscopy_LBL,self_frac,Measurement
                 delvarray = np.zeros_like(k_sorted) + (wavecalc[1]-wavecalc[0])
                 g_sorted = np.cumsum(ils_sorted * delvarray) / np.sum(ils_sorted * delvarray)
 
+                g_edges = np.empty((g_sorted.size+1,))
+                g_edges[0] = 0
+                g_edges[-1] = 1
+                g_edges[1:-1] = 0.5*(g_sorted[:-1]+g_sorted[1:])
+                
+                #print(f'TESTING: {g_sorted.shape=} {k_sorted.shape=} {g_edges.shape=}')
+                k_sum = np.sum(np.diff(g_edges)*k_sorted)
+
                 #Interpolate to get the k-coefficients at the g-ordinates
                 k_coefficients[iwavex,:,ip,it] = np.interp(Spectroscopy.G_ORD, g_sorted, k_sorted)
+                
+                if np.abs(k_sum - (k_coefficients[iwavex,:,ip,it] @ Spectroscopy.DELG)) > (0.01*fail_metric_percent)*(k_sum):
+                    n_fail_count += 1
                 iwavex += 1
-
-    return k_coefficients
+            
+    return k_coefficients, n_fail_count
 
 ######################################################################################################
 

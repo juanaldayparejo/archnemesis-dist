@@ -34,8 +34,11 @@ from archnemesis.enum import AtmosphericProfileTypeEnum, GasEnum
 from archnemesis.helpers import io_helper
 from archnemesis.helpers import h5py_helper
 
+from ._DumpStrMixin import DumpStrMixin
+
 import archnemesis.cfg.logs as logging
 _lgr = logging.getLogger(__name__)
+_lgr.setLevel(logging.INFO)
 
 #!/usr/local/bin/python3
 # -*- coding: utf-8 -*-
@@ -56,7 +59,7 @@ class AprReadError(RuntimeError):
     """
 
 
-class Variables_0:
+class Variables_0(DumpStrMixin):
 
     def __init__(self, NVAR=2, NPARAM=10, NX=10, JPRE=-1, JTAN=-1, JSURF=-1, JALB=-1, JXSC=-1, JRAD=-1, JLOGG=-1, JFRAC=-1):
 
@@ -539,24 +542,17 @@ class Variables_0:
         """
 
         #Generally, we use h = 0.1*sqrt(SA), i.e. 0.1 x the a priori error (as in NEMESIS)
-        #If the a priori covariance matrix is not defined, we use h = 0.05*x
+        #There should always be an a priori covariance matrix, throw an error if there is not
+        assert self.SA is not None, "Variables_0::calc_DSTEP() the an apriori covariance matrix must always be non-none."
         dstep = np.zeros(self.NX)
-        if getattr(self,'SA',None) is not None:
-            dstep[:] = 0.1 * np.sqrt(np.diag(self.SA))
-        else:
-            dstep[:] = self.XN * 0.05
+        dstep[:] = 0.01 * np.sqrt(np.diag(self.SA))
 
         #Changing the step size for certain parameterisations
         ix = 0
         for i in range(self.NVAR):
 
-            if self.NVAR>1:
-                imod = self.VARIDENT[i,2]
-                #ipar = self.VARPARAM[i,0]
-            else:
-                imod = self.VARIDENT[0,2]
-                #ipar = self.VARPARAM[0,0]
-
+            imod = self.VARIDENT[i,2]
+            
             if imod == 228:
                 
                 #V0,C0,C1,C2,P0,P1,P2,P3
@@ -565,7 +561,7 @@ class Variables_0:
                 dstep[ix+2] = 0.5 * np.sqrt( self.SA[ix+2,ix+2] )
                 dstep[ix+3] = 0.5 * np.sqrt( self.SA[ix+3,ix+3] )
 
-            ix = ix + self.NXVAR[i]
+            ix += self.NXVAR[i]
 
         self.DSTEP = dstep
 
@@ -827,7 +823,7 @@ class Variables_0:
                         _lgr.info(f'\nVariables_0 :: read_apr :: varident {varident[i]}. Constructed model "{model.__name__}" (id={model.id})')
                         try:
                             io_helper.OutWidth.push(io_helper.OutWidth.get() - 2)
-                            _lgr.info(textwrap.indent(str(self._models[-1].info(lx,x0)), '  '))
+                            _lgr.info('\n'+textwrap.indent(str(self._models[-1].info(lx,x0)), '  '))
                         finally:
                             io_helper.OutWidth.pop()
                         

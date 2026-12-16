@@ -21,6 +21,8 @@
 #from archnemesis import *
 #from archnemesis.Models import Models
 
+#import traceback
+
 from typing import Any, Callable
 from functools import partial
 import os
@@ -57,21 +59,23 @@ from archnemesis.enum import (
     LayerTypeEnum,
 )
 
+from archnemesis.Data.constants import (
+    igl_rho_n_STP_um, # ideal gas law number density (molecules per cubic micron)
+    atm_to_pascal,
+    um_to_cm,
+    cm_to_um,
+    cm3_to_um3,
+    cm_to_m,
+    cm2_to_m2,
+    um2_to_cm2,
+)
+
+from ._DumpStrMixin import DumpStrMixin
+
 import archnemesis.cfg.logs as logging
 _lgr = logging.getLogger(__name__)
 _lgr.setLevel(logging.INFO)
 
-ATM_TO_PASCAL            : float = 101325.0
-MICRON_TO_CM             : float = 1.0E-4
-CM_TO_MICRON             : float = 1.0E+4
-CM_TO_METER              : float = 1.0E-2
-METER_TO_CM              : float = 1.0E+2
-SQ_CM_TO_SQ_METER        : float = 1.0E-4
-SQ_METER_TO_SQ_CM        : float = 1.0E+4
-SQ_MICRON_TO_SQ_CM       : float = 1.0E-8
-SQ_CM_TO_SQ_MICRON       : float = 1.0E+8
-CUBIC_CM_TO_CUBIC_MICRON : float = 1.0E+12
-CUBIC_MICRON_TO_CUBIC_CM : float = 1.0E-12
 #!/usr/local/bin/python3
 # -*- coding: utf-8 -*-
 
@@ -87,7 +91,7 @@ Forward Model Class.
 
 _DONE_GAS_SPECTROSCOPY_DATA_WARNING_ONCE_FLAG = False
 
-class ForwardModel_0:
+class ForwardModel_0(DumpStrMixin):
 
     _warned = set()   #Keys of the warnings already issued (warn_once)
 
@@ -132,141 +136,141 @@ class ForwardModel_0:
             NCores=None
     ):
 
-        """Forward Model class
+        """
+            Forward Model class
 
-        The Forward Model class compiles different function required to perform the radiative transfer calculations.
-        It takes as arguments the different Reference Classes, which provide all the required information to compute
-        the forward model. The Forward Model class then modifies and uses this information to perform the calculations.
+            The Forward Model class compiles different function required to perform the radiative transfer calculations.
+            It takes as arguments the different Reference Classes, which provide all the required information to compute
+            the forward model. The Forward Model class then modifies and uses this information to perform the calculations.
 
 
-        Inputs (Reference classes)
-        ------
-        @class Atmosphere:,
-            Class defining the Atmosphere
-        @class Surface:,
-            Class defining the Surface
-        @class Measurement:,
-            Class defining the Measurement
-        @class Scatter:,
-            Class defining the Scatter
-        @class Spectroscopy:,
-            Class defining the Spectroscopy
-        @class Stellar:,
-            Class defining the Stellar
-        @class CIA:,
-            Class defining the CIA
-        @class Layer:,
-            Class defining the Layer
-        @class Variables:,
-            Class defining the Variables
-        @class Telluric:,
-            Class defining the Telluric
-        @class Emissions:,
-            Class defining the Emissions
-        @log adjust_hydrostat:,
-            Flag indicating whether the re-adjustment of the pressure or altitude levels
-            based on the hydrostatic equilibrium equation must be performed or not.
+            Inputs (Reference classes)
+            ------
+            @class Atmosphere:,
+                Class defining the Atmosphere
+            @class Surface:,
+                Class defining the Surface
+            @class Measurement:,
+                Class defining the Measurement
+            @class Scatter:,
+                Class defining the Scatter
+            @class Spectroscopy:,
+                Class defining the Spectroscopy
+            @class Stellar:,
+                Class defining the Stellar
+            @class CIA:,
+                Class defining the CIA
+            @class Layer:,
+                Class defining the Layer
+            @class Variables:,
+                Class defining the Variables
+            @class Telluric:,
+                Class defining the Telluric
+            @class Emissions:,
+                Class defining the Emissions
+            @log adjust_hydrostat:,
+                Flag indicating whether the re-adjustment of the pressure or altitude levels
+                based on the hydrostatic equilibrium equation must be performed or not.
 
-        Attributes (Attribute classes)
-        ----------
+            Attributes (Attribute classes)
+            ----------
 
-        Note: The classes appear to be duplicated, some of them having an X in the end.
-        The main difference between these two types is that ones are the reference classes
-        given as an input, and which are not varied through the Forward Model. The other ones
-        are the reference classes modified by the model paramterisations and varied through
-        the calculations to calculate a specific forward model
+            Note: The classes appear to be duplicated, some of them having an X in the end.
+            The main difference between these two types is that ones are the reference classes
+            given as an input, and which are not varied through the Forward Model. The other ones
+            are the reference classes modified by the model paramterisations and varied through
+            the calculations to calculate a specific forward model
 
-        @attribute AtmosphereX:
-            Class defining the Atmospheric profile for a particular forward model
-        @attribute SurfaceX:
-            Class defining the Surface for a particular forward model
-        @attribute MeasurementX:
-            Class defining the Measurement for a particular forward model
-        @attribute ScatterX:
-            Class defining the Scatter for a particular forward model
-        @attribute CIAX:
-            Class defining the CIA for a particular forward model
-        @attribute SpectroscopyX:
-            Class defining the Spectroscopy for a particular forward model
-        @attribute StellarX:
-            Class defining the Stellar for a particular forward model
-        @attribute LayerX:
-            Class defining the Layer for a particular forward model
-        @attribute PathX:
-            Class defining the Path for a particular forward model
-        @attribute TelluricX:
-            Class defining the Telluric for a particular forward model
-        @attribute EmissionsX:
-            Class defining the Emissions for a particular forward model
+            @attribute AtmosphereX:
+                Class defining the Atmospheric profile for a particular forward model
+            @attribute SurfaceX:
+                Class defining the Surface for a particular forward model
+            @attribute MeasurementX:
+                Class defining the Measurement for a particular forward model
+            @attribute ScatterX:
+                Class defining the Scatter for a particular forward model
+            @attribute CIAX:
+                Class defining the CIA for a particular forward model
+            @attribute SpectroscopyX:
+                Class defining the Spectroscopy for a particular forward model
+            @attribute StellarX:
+                Class defining the Stellar for a particular forward model
+            @attribute LayerX:
+                Class defining the Layer for a particular forward model
+            @attribute PathX:
+                Class defining the Path for a particular forward model
+            @attribute TelluricX:
+                Class defining the Telluric for a particular forward model
+            @attribute EmissionsX:
+                Class defining the Emissions for a particular forward model
 
-        Methods
-        -------
+            Methods
+            -------
 
-        Forward Models and Jacobeans
-        ##########################################
+            Forward Models and Jacobeans
+            ##########################################
 
-            ForwardModel_0.nemesisfm()
-            ForwardModel_0.nemesisfmg()
-            ForwardModel_0.nemesisSOfm()
-            ForwardModel_0.nemesisSOfmg()
-            ForwardModel_0.nemesisdiscfm()
-            ForwardModel_0.nemesisdiscfmg()
-            ForwardModel_0.nemesisLfm()
-            ForwardModel_0.nemesisLfmg()
-            ForwardModel_0.nemesisCfm()
-            ForwardModel_0.nemesisPTfm()
-            ForwardModel_0.jacobian_nemesis(nemesisSO=False)
+                ForwardModel_0.nemesisfm()
+                ForwardModel_0.nemesisfmg()
+                ForwardModel_0.nemesisSOfm()
+                ForwardModel_0.nemesisSOfmg()
+                ForwardModel_0.nemesisdiscfm()
+                ForwardModel_0.nemesisdiscfmg()
+                ForwardModel_0.nemesisLfm()
+                ForwardModel_0.nemesisLfmg()
+                ForwardModel_0.nemesisCfm()
+                ForwardModel_0.nemesisPTfm()
+                ForwardModel_0.jacobian_nemesis(nemesisSO=False)
 
-        Mapping models into reference classes
-        ##########################################
+            Mapping models into reference classes
+            ##########################################
 
-            ForwardModel_0.subprofretg()
-            ForwardModel_0.subspecret()
+                ForwardModel_0.subprofretg()
+                ForwardModel_0.subspecret()
 
-        Path calculation and geometry
-        ##########################################
+            Path calculation and geometry
+            ##########################################
 
-            ForwardModel_0.select_Measurement()
-            ForwardModel_0.select_location()
-            ForwardModel_0.calc_path()
-            ForwardModel_0.calc_pathg()
-            ForwardModel_0.calc_path_SO()
-            ForwardModel_0.calc_pathg_SO()
-            ForwardModel_0.calc_path_L()
-            ForwardModel_0.calc_pathg_L()
+                ForwardModel_0.select_Measurement()
+                ForwardModel_0.select_location()
+                ForwardModel_0.calc_path()
+                ForwardModel_0.calc_pathg()
+                ForwardModel_0.calc_path_SO()
+                ForwardModel_0.calc_pathg_SO()
+                ForwardModel_0.calc_path_L()
+                ForwardModel_0.calc_pathg_L()
 
-        Radiative transfer calculations
-        ##########################################
+            Radiative transfer calculations
+            ##########################################
 
-            ForwardModel_0.CIRSrad()
-            ForwardModel_0.CIRSradg()
-            ForwardModel_0.calc_tau_cia()
-            ForwardModel_0.calc_tau_dust()
-            ForwardModel_0.calc_tau_gas()
-            ForwardModel_0.calc_tau_rayleigh()
-            ForwardModel_0.calc_brdf_matrix()
+                ForwardModel_0.CIRSrad()
+                ForwardModel_0.CIRSradg()
+                ForwardModel_0.calc_tau_cia()
+                ForwardModel_0.calc_tau_dust()
+                ForwardModel_0.calc_tau_gas()
+                ForwardModel_0.calc_tau_rayleigh()
+                ForwardModel_0.calc_brdf_matrix()
 
-        Multiple scattering routines
-        ###########################################
+            Multiple scattering routines
+            ###########################################
 
-            ForwardModel_0.scloud11wave()
-            ForwardModel_0.scloud11waveg()
-            ForwardModel_0.scloud11wave_inputs()
+                ForwardModel_0.scloud11wave()
+                ForwardModel_0.scloud11waveg()
+                ForwardModel_0.scloud11wave_inputs()
 
-        Analytical gradients
-        ###########################################
+            Analytical gradients
+            ###########################################
 
-            ForwardModel_0.append_gradient_rows()
-            ForwardModel_0.map2pro_layers()
-            ForwardModel_0.optical_property_jacobian()
-            ForwardModel_0.hydrostatic_height_derivatives()
-            ForwardModel_0.renormalise_dust_xmap()
-            
-        Error checks
-        ###########################################
+                ForwardModel_0.append_gradient_rows()
+                ForwardModel_0.map2pro_layers()
+                ForwardModel_0.optical_property_jacobian()
+                ForwardModel_0.hydrostatic_height_derivatives()
+                ForwardModel_0.renormalise_dust_xmap()
+                    
+                Error checks
+                ###########################################
 
-            ForwardModel_0.check_gas_spec_atm()
-
+                ForwardModel_0.check_gas_spec_atm()
         """
 
         
@@ -453,9 +457,9 @@ class ForwardModel_0:
             nemesisC : bool = False,
             analytical_gradient : bool = False,
             **kwargs: Any,
-        ) -> Callable[[],np.ndarray] | Callable[[],tuple[np.ndarray,np.ndarray]]:
+    ) -> Callable[[],np.ndarray] | Callable[[],tuple[np.ndarray,np.ndarray]]:
         """
-        Selects the correct method to calculate the nemesis forward model based on passed flags.
+            Selects the correct method to calculate the nemesis forward model based on passed flags.
         """
         method = None
 
@@ -479,10 +483,12 @@ class ForwardModel_0:
         return partial(method, **kwargs)
         
 
-    def nemesisfm(self,
-                    include_tau_gas=True,
-                    include_tau_dust=True,
-                    include_tau_cia=True):
+    def nemesisfm(
+            self,
+            include_tau_gas=True,
+            include_tau_dust=True,
+            include_tau_cia=True
+    ) -> np.ndarray: # [NCONV, NGEOM]
 
         """
             FUNCTION NAME : nemesisfm()
@@ -2158,27 +2164,21 @@ class ForwardModel_0:
 
     ###############################################################################################
 
-    def execute_fm(self, inp):
+    def execute_fm(
+            self, 
+            task_id : int, # task id
+            sv_idx : int, # index of the variable in the state vector that is perturbed
+            result_idx : int, # index that tells us where to put the result
+            state_vector_perturbed : np.ndarray, # The perturbed state vector
+            nemesisSO : bool = False,
+            nemesisL : bool = False,
+            nemesisdisc : bool = False,
+            nemesisPT : bool = False,
+            nemesisC : bool = False,
+            log_level : None | int = None,
+    ) -> tuple[int, int, np.ndarray]:
+        _lgr.info(f'Forward model calculation task {task_id} started...')
         
-        import archnemesis.cfg.logs
-        
-        # Unpack input tuple (Includes nemesisC, nemesisPT, and n_jobs_internal)
-        ifm, nfm, xnx, ixrun, nemesisSO, nemesisL, nemesisC, nemesisdisc, nemesisPT, YNtot, n_jobs_internal = inp
-        # ifm - index of forward model
-        # nfm - number of forward models
-        # xnx - array holding state vectors for all parallel forward models
-        # ixrun - number of state vector entries for this forward model
-        # nemesisSO - boolean flag to perform solar occultation forward model
-        # nemesisL - boolean flag to perform limb forward model
-        # nemesisC - boolean flag (User added)
-        # nemesisPT - boolean flag (Upstream added)
-        # YNtot - modelled spectra for all parallel forward models
-        
-        # define variables
-        SPECMOD = None
-        
-        # Find the method to use when modelling the spectrum
-        # Using Keyword Arguments to safely include both C and PT flags
         nemesis_method = self.select_nemesis_fm(
             nemesisSO=nemesisSO, 
             nemesisL=nemesisL, 
@@ -2188,35 +2188,15 @@ class ForwardModel_0:
             analytical_gradient=False
         )
         
-        _lgr.info(f'Calculating forward model {ifm+1}/{nfm}')
-        
         # load state vector with state for this specific forward model
-        self.Variables.XN = xnx[:, ixrun[ifm]]
+        self.Variables.XN[...] = state_vector_perturbed
         
-        # --- HYBRID PARALLELIZATION ---
-        # Set the internal NCores for this specific worker instance.
-        self.NCores = int(n_jobs_internal)
-        # ------------------------------
-        
-        # Turn off warning and below logging
-        archnemesis.cfg.logs.push_packagewide_level(logging.ERROR)
-        try:
-            # model the spectrum
+        with logging.packagewide_level_cxt(log_level):
             SPECMOD = nemesis_method()
-        finally:
-            archnemesis.cfg.logs.pop_packagewide_level()
-
-        if SPECMOD is not None:
-            ik = 0
-            for igeom in range(self.Measurement.NGEOM):
-                YNtot[ik:ik+self.Measurement.NCONV[igeom],ifm] = SPECMOD[0:self.Measurement.NCONV[igeom],igeom]
-                ik += self.Measurement.NCONV[igeom]
-            
-            _lgr.info(f'Calculated forward model {ifm+1}/{nfm}')
-        else:
-            raise RuntimeError(f'Something went wrong when calculating forward model {ifm+1}/{nfm}.')
-            
-        return YNtot
+        
+        
+        return task_id, sv_idx, result_idx, SPECMOD
+        
     
     ###############################################################################################
 
@@ -2365,15 +2345,8 @@ class ForwardModel_0:
 
         self.Variables.calc_DSTEP() #Calculating the step size for the perturbation of each element
         
-        #nxn = self.Variables.NX+1
-        xnx = np.zeros([self.Variables.NX,self.Variables.NX+1], dtype=float)
-        
-        xnx[:,0] = self.Variables.XN
-        xnx[:,1:] = np.repeat(self.Variables.XN[:,None], self.Variables.NX, axis=1) + np.diag(self.Variables.DSTEP)
-        diag = np.arange(self.Variables.NX)
-        zeros_mask = xnx[diag,diag+1] == 0   #Only the perturbed element of each state vector
-        xnx[diag[zeros_mask],diag[zeros_mask]+1] = 0.05
-        
+        state_vector = np.array(self.Variables.XN) # copy
+        state_vector_perturbations = np.tile(state_vector, (state_vector.size,1)) + np.diag(self.Variables.DSTEP)
 
 
         #################################################################################
@@ -2381,7 +2354,7 @@ class ForwardModel_0:
         #################################################################################
 
         #Forward model used for the analytical part of the Jacobian
-        nemesis_method = self.select_nemesis_fm(
+        nemesis_grad_method = self.select_nemesis_fm(
             nemesisSO=nemesisSO,
             nemesisL=nemesisL,
             nemesisC=nemesisC,
@@ -2390,134 +2363,113 @@ class ForwardModel_0:
             analytical_gradient=True
         )
         #Multiple scattering gradients (adjoint) and aerosol optical property gradients are only included in nemesisfmg
-        full_gradients = nemesis_method.func == self.nemesisfmg
+        full_gradients = nemesis_grad_method.func == self.nemesisfmg
 
         #self.Variables.NUM[:] = 1     #Uncomment for trying numerical differentiation
-        if self.Scatter.ISCAT == ScatteringCalculationModeEnum.MULTIPLE_SCATTERING:
-            if not full_gradients:
-                self.Variables.NUM[:] = 1  #Multiple scattering gradients only with nemesisfmg
-        elif self.Scatter.ISCAT != ScatteringCalculationModeEnum.THERMAL_EMISSION:
-            self.Variables.NUM[:] = 1  #Other scattering calculations: gradients calculated numerically
-        if self.Layer.LAYTYP == LayerTypeEnum.EQUAL_PATH_LENGTH:
-            self.Variables.NUM[:] = 1  #The layer derivatives do not include the change of the heights for LAYTYP=3
-
-        if analytical_gradient is False:
-            self.Variables.NUM[:] = 1
-
+        if (
+            analytical_gradient is False                                             # If analytical gradients are turned off, gradients are all calculated numerically
+            or ((self.Scatter.ISCAT == ScatteringCalculationModeEnum.MULTIPLE_SCATTERING) and (not full_gradients)) # Multiple scattering gradients only with nemesisfmg
+            or ((self.Scatter.ISCAT != ScatteringCalculationModeEnum.MULTIPLE_SCATTERING) and (self.Scatter.ISCAT != ScatteringCalculationModeEnum.THERMAL_EMISSION))  #Other scattering calculations: gradients calculated numerically
+            or (self.Layer.LAYTYP == LayerTypeEnum.EQUAL_PATH_LENGTH) #The layer derivatives do not include the change of the heights for LAYTYP=3
+        ):
+            sv_numerical_grads = np.ones((state_vector.size,), dtype=bool)
+        else:
+            sv_numerical_grads = self.Variables.NUM == 1
+        
         #Models that only change the optical properties of the aerosols have analytical gradients if they calculate
         #their derivatives and the forward model includes them; the others are calculated numerically
         ix = 0
         for model in self.Variables.models:
             nx = model.n_state_vector_entries
             if model.optical_properties_only and not (full_gradients and model.optical_gradients_available):
-                self.Variables.NUM[ix:ix+nx] = 1
+                sv_numerical_grads[ix:ix+nx] = True
             ix += nx
-
-        ian1 = np.where(self.Variables.NUM==0)  #Gradients calculated using CIRSradg
-        ian1 = ian1[0]
-
-        iYN = 0
-        KK = np.zeros([self.Measurement.NY,self.Variables.NX])
-
-        if len(ian1)>0:
-
+        
+        numerical_grad_idxs = np.flatnonzero(sv_numerical_grads & (self.Variables.FIX==0))
+        analytical_grad_idxs = np.flatnonzero(~sv_numerical_grads & (self.Variables.FIX==0))
+        
+        state_vector_calc_complete = False
+        YN = np.zeros((self.Measurement.NY,), dtype=float) # state vector result
+        KK = np.zeros([self.Measurement.NY,self.Variables.NX]) # jacobian
+        
+        # If we have analytical gradients to calculate, do so here
+        if analytical_grad_idxs.size >= 1:
             _lgr.info('Calculating analytical part of the Jacobian :: Calling nemesisfmg ')
             #The analytical part is a single forward model with gradients: the multiple scattering calculation
             #(the most expensive part) uses NCores threads
             self.scattering_threads = NCores if NCores is not None else 1
             try:
-                SPECMOD,dSPECMOD = nemesis_method()
+                SPECMOD,dSPECMOD = nemesis_grad_method()
             finally:
                 self.scattering_threads = 1
-                
-            #Re-shaping the arrays to create the measurement vector and Jacobian matrix
-            YN = np.zeros(self.Measurement.NY)
-            ik = 0
-            for igeom in range(self.Measurement.NGEOM):
-                YN[ik:ik+self.Measurement.NCONV[igeom]] = SPECMOD[0:self.Measurement.NCONV[igeom],igeom]
-                KK[ik:ik+self.Measurement.NCONV[igeom],:] = dSPECMOD[0:self.Measurement.NCONV[igeom],igeom,:]
-                ik += self.Measurement.NCONV[igeom]
-
-            iYN = 1 #Indicates that some of the gradients and the measurement vector have already been caculated
-
-        #################################################################################
-        # Calculating all the required forward models for numerical differentiation
-        #################################################################################
-
-        inum1 = np.where( (self.Variables.NUM==1) & (self.Variables.FIX==0) ) # only do numerical differentiation for elements of state vector that can vary (i.e. FIX==0, 'not fixed')
-        inum = inum1[0]
-
-        if iYN==0:
-            nfm = len(inum) + 1  #Number of forward models to run to calculate the Jacobian and measurement vector
-            ixrun = np.zeros(nfm,dtype='int32')
-            ixrun[0] = 0
-            ixrun[1:nfm] = inum[:] + 1
-        else:
-            nfm = len(inum)  #Number of forward models to run to calculate the Jacobian
-            ixrun = np.zeros(nfm,dtype='int32')
-            ixrun[0:nfm] = inum[:] + 1
-
-
-        #Calling the forward model nfm times to calculate the measurement vector for each case
-        YNtot = np.zeros((self.Measurement.NY,nfm))
-
         
-        if nfm > 0:
-            _lgr.info('Calculating numerical part of the Jacobian :: running '+str(nfm)+' forward models ')
+            self.Measurement.pack_array_by_geom(SPECMOD, out=YN)
+            KK[:,analytical_grad_idxs] = self.Measurement.pack_array_by_geom(dSPECMOD)[:, analytical_grad_idxs]
+            state_vector_calc_complete = True
+        
+        
+        # If we have numerical gradients to calculate, do so here
+        if numerical_grad_idxs.size >= 1:
+        
+            YN_pertrubations = np.zeros((self.Measurement.NY, numerical_grad_idxs.size), dtype=float)
+        
+            # If we have not yet got the state vector calculation, add it to the gradients to the list of calculations
+            n_calcs = numerical_grad_idxs.size + (0 if state_vector_calc_complete else 1)
+            n_cores = NCores if NCores is not None else 1
+            job_pool_size = min(n_calcs, n_cores)
+            _lgr.info(f'{n_calcs=} {n_cores=} {job_pool_size=}')
             
-            total_cores = NCores if NCores is not None else 1
+            job_arg_list = []
+            static_kwargs = dict(
+                nemesisSO=nemesisSO, 
+                nemesisL=nemesisL, 
+                nemesisdisc=nemesisdisc, 
+                nemesisPT=nemesisPT, 
+                nemesisC=nemesisC,
+                log_level=logging.ERROR if job_pool_size > 1 else None
+            )
+            if not state_vector_calc_complete:
+                job_arg_list.append(
+                    (-1, -1, state_vector, static_kwargs)
+                )
             
-            # 1. Determine Outer Parallelism (Jacobian Branches)
-            # Limit by total cores AND total models needed
-            n_jobs_jac = min(total_cores, nfm)
+            for result_idx, sv_idx in enumerate(numerical_grad_idxs):
+                job_arg_list.append(
+                    (sv_idx, result_idx, state_vector_perturbations[sv_idx], static_kwargs)
+                )
             
-            # 2. Inner Parallelism (Disc Integration): sequential (nested Parallel calls run on threads)
-            n_jobs_internal = 1
+            n_tasks = len(job_arg_list)
+            _lgr.info(f'{n_tasks=}')
             
-            base_chunk_size = nfm // n_jobs_jac
-            remainder = nfm % n_jobs_jac
-
-            # Pack arguments including nemesisC, nemesisPT, and n_jobs_internal
-            chunks = [(
-                i * base_chunk_size + min(i, remainder),
-                (i + 1) * base_chunk_size + min(i + 1, remainder),
-                xnx, ixrun, nemesisSO, nemesisL, nemesisC, nemesisdisc, nemesisPT, YNtot, nfm, n_jobs_internal
-            ) for i in range(n_jobs_jac)]
-
-            results = Parallel(n_jobs=total_cores)(
-                delayed(self.chunked_execution)(chunk) for chunk in chunks
+            # NOTE: This may not properly isolate `self.Variables` between multiple iterations,
+            #       there could be a race condition when setting `self.Variables.XN` for each task.
+            job_results = Parallel(
+                n_jobs=job_pool_size,
+                return_as = 'generator_unordered',
+            )(
+                delayed(self.execute_fm)(task_id, sv_idx, result_idx, sv, **kwargs) for task_id, (sv_idx, result_idx, sv, kwargs) in enumerate(job_arg_list)
             )
             
-            ordered_results = sorted(results, key=lambda x: x[0])
-            YNtot = np.sum(np.stack([res[1] for res in ordered_results]), axis=0)
+            for i, (task_id, sv_idx, result_idx, SPECMOD) in enumerate(job_results):
+                _lgr.info(f'Forward model calculation task {task_id} finished [{i+1}/{n_tasks}]')
+                #assert np.all(self.Variables.XN == state_vector), "Jacobian calculation must not alter the state vector"
+                
+                if sv_idx == -1:
+                    self.Measurement.pack_array_by_geom(SPECMOD, out=YN)
+                else:
+                    self.Measurement.pack_array_by_geom(SPECMOD, out=YN_pertrubations[:,result_idx])
+            
+            self.Variables.XN[...] == state_vector # Ensure state vector is reset
+            
+            _lgr.info(f'{KK.shape=} {YN_pertrubations.shape=} {YN.shape=} {self.Variables.DSTEP.shape=}')
+            KK[:,numerical_grad_idxs] = (YN_pertrubations - YN[:,None]) / self.Variables.DSTEP[None,numerical_grad_idxs]
+        
+        
+        
+        
+        
+        return YN, KK
 
-            if iYN==0:
-                YN = np.zeros(self.Measurement.NY)
-                YN[:] = YNtot[0:self.Measurement.NY,0]
-
-
-        #################################################################################
-        # Calculating the Jacobian matrix
-        #################################################################################
-
-        for i in range(len(inum)):
-
-            if iYN==0:
-                ifm = i + 1
-            else:
-                ifm = i
-
-            if self.Variables.FIX[inum[i]] == 0:
-                dx = xnx[inum[i],inum[i]+1] - xnx[inum[i],0]   #Step actually applied to this element
-                KK[:,inum[i]] = (YNtot[:,ifm]-YN)/dx
-
-        #Fixed elements of the state vector (FIX=1) have zero gradients, whichever way the rest is calculated
-        KK[:,np.asarray(self.Variables.FIX)==1] = 0.0
-
-        #Restoring the unperturbed state vector (execute_fm overwrites it when run in this process)
-        self.Variables.XN = xnx[:,0].copy()
-
-        return YN,KK
 
 
     ###############################################################################################
@@ -2573,36 +2525,36 @@ class ForwardModel_0:
     def subprofretg(self):
 
         """
-        FUNCTION NAME : subprogretg()
+            FUNCTION NAME : subprogretg()
 
-        DESCRIPTION : Updates the reference classes based on the variables and parameterisations in the
-                      state vector. Changes to other parameters in the model based on the variables
-                      and parameterisations in the state vector are also performed here. However,
-                      the functional derivatives to these other parameters are not included since
-                      they cannot be determined analytically.
+            DESCRIPTION : Updates the reference classes based on the variables and parameterisations in the
+                        state vector. Changes to other parameters in the model based on the variables
+                        and parameterisations in the state vector are also performed here. However,
+                        the functional derivatives to these other parameters are not included since
+                        they cannot be determined analytically.
 
-        INPUTS : none
+            INPUTS : none
 
-        OPTIONAL INPUTS: none
+            OPTIONAL INPUTS: none
 
-        OUTPUTS :
+            OUTPUTS :
 
-            xmap(maxv,ngas+2+ncont,npro) :: Matrix relating functional derivatives calculated
-                                             by CIRSRADG to the elements of the state vector.
-                                             Elements of XMAP are the rate of change of
-                                             the profile vectors (i.e. temperature, vmr prf
-                                             files) with respect to the change in the state
-                                             vector elements. So if X1(J) is the modified
-                                             temperature,vmr,clouds at level J to be
-                                             written out to runname.prf or aerosol.prf then
-                                            XMAP(K,L,J) is d(X1(J))/d(XN(K)) and where
-                                            L is the identifier (1 to NGAS+1+2*NCONT)
+                xmap(maxv,ngas+2+ncont,npro) :: Matrix relating functional derivatives calculated
+                                                by CIRSRADG to the elements of the state vector.
+                                                Elements of XMAP are the rate of change of
+                                                the profile vectors (i.e. temperature, vmr prf
+                                                files) with respect to the change in the state
+                                                vector elements. So if X1(J) is the modified
+                                                temperature,vmr,clouds at level J to be
+                                                written out to runname.prf or aerosol.prf then
+                                                XMAP(K,L,J) is d(X1(J))/d(XN(K)) and where
+                                                L is the identifier (1 to NGAS+1+2*NCONT)
 
-        CALLING SEQUENCE:
+            CALLING SEQUENCE:
 
-            xmap = ForwardModel.subprofretg()
+                xmap = ForwardModel.subprofretg()
 
-        MODIFICATION HISTORY : Juan Alday (15/03/2022)
+            MODIFICATION HISTORY : Juan Alday (15/03/2022)
 
         """
 
@@ -3142,33 +3094,39 @@ class ForwardModel_0:
 
     ###############################################################################################
 
-    def calc_path(self,Atmosphere=None,Scatter=None,Measurement=None,Layer=None):
+    def calc_path(
+            self,
+            Atmosphere=None,
+            Scatter=None,
+            Measurement=None,
+            Layer=None
+    ):
 
         """
-        FUNCTION NAME : calc_path()
+            FUNCTION NAME : calc_path()
 
-        DESCRIPTION : Based on the flags read in the different NEMESIS files (e.g., .fla, .set files),
-                    different parameters in the Path class are changed to perform correctly
-                    the radiative transfer calculations
+            DESCRIPTION : Based on the flags read in the different NEMESIS files (e.g., .fla, .set files),
+                        different parameters in the Path class are changed to perform correctly
+                        the radiative transfer calculations
 
-        INPUTS : None
+            INPUTS : None
 
-        OPTIONAL INPUTS:
+            OPTIONAL INPUTS:
 
-            Atmosphere :: Python class defining the reference atmosphere (Default : self.AtmosphereX)
-            Scatter :: Python class defining the parameters required for scattering calculations (Default : self.ScatterX)
-            Measurement :: Python class defining the measurements and observations (Default : self.MeasurementX)
-            Layer :: Python class defining the atmospheric layering scheme for the calculation (Default : self.LayerX)
+                Atmosphere :: Python class defining the reference atmosphere (Default : self.AtmosphereX)
+                Scatter :: Python class defining the parameters required for scattering calculations (Default : self.ScatterX)
+                Measurement :: Python class defining the measurements and observations (Default : self.MeasurementX)
+                Layer :: Python class defining the atmospheric layering scheme for the calculation (Default : self.LayerX)
 
-        OUTPUTS :
+            UPDATES ATTRIBUTE:
 
-            self.PathX :: Python class defining the calculation type and the path
+                self.PathX :: Python class defining the calculation type and the path
 
-        CALLING SEQUENCE:
+            CALLING SEQUENCE:
 
-            Layer,Path = calc_path(Atmosphere,Scatter,Layer)
+                Layer,Path = calc_path(Atmosphere,Scatter,Layer)
 
-        MODIFICATION HISTORY : Juan Alday (15/03/2021)
+            MODIFICATION HISTORY : Juan Alday (15/03/2021)
         """
 
         from archnemesis import AtmCalc_0,Path_0
@@ -3196,7 +3154,16 @@ class ForwardModel_0:
 
         Layer.DUST_UNITS_FLAG = Atmosphere.DUST_UNITS_FLAG
 
-        Layer.calc_layering(H=Atmosphere.H,P=Atmosphere.P,T=Atmosphere.T, ID=Atmosphere.ID, VMR=Atmosphere.VMR, DUST=Atmosphere.DUST, PARAH2=Atmosphere.PARAH2, MOLWT=Atmosphere.MOLWT)
+        Layer.calc_layering(
+            H=Atmosphere.H,
+            P=Atmosphere.P,
+            T=Atmosphere.T,
+            ID=Atmosphere.ID,
+            VMR=Atmosphere.VMR,
+            DUST=Atmosphere.DUST,
+            PARAH2=Atmosphere.PARAH2,
+            MOLWT=Atmosphere.MOLWT
+        )
         
         #Setting the flags for the Path and calculation types
         ##############################################################################
@@ -4009,22 +3976,22 @@ class ForwardModel_0:
 
                 #Calculating the cross sections for each gas in each self.LayerX
                 if return_grad:
-                    k,dkdT,dkdlnp = self.SpectroscopyX.calc_klblg(self.LayerX.NLAY,self.LayerX.PRESS/ATM_TO_PASCAL,self.LayerX.TEMP,return_dlnp=True)
+                    k,dkdT,dkdlnp = self.SpectroscopyX.calc_klblg(self.LayerX.NLAY,self.LayerX.PRESS/atm_to_pascal,self.LayerX.TEMP,return_dlnp=True)
                     self.dTAUGAS_DLNP = np.zeros((self.SpectroscopyX.NWAVE,self.SpectroscopyX.NG,self.LayerX.NLAY))
                 else:
-                    k = self.SpectroscopyX.calc_klbl(self.LayerX.NLAY,self.LayerX.PRESS/ATM_TO_PASCAL,self.LayerX.TEMP)
+                    k = self.SpectroscopyX.calc_klbl(self.LayerX.NLAY,self.LayerX.PRESS/atm_to_pascal,self.LayerX.TEMP)
 
                 for i in range(self.SpectroscopyX.NGAS):
                     IGAS = self.AtmosphereX.locate_gas(self.SpectroscopyX.ID[i],self.SpectroscopyX.ISO[i])
 
                     #Calculating vertical column density in each self.LayerX
-                    VLOSDENS = self.LayerX.AMOUNT[:,IGAS].T * SQ_CM_TO_SQ_METER   #m-2
+                    VLOSDENS = self.LayerX.AMOUNT[:,IGAS].T * cm2_to_m2   #m-2
 
                     #Calculating vertical opacity for each gas in each self.LayerX
                     TAUGAS[:,0,:,i] = k[:,:,i] * VLOSDENS
                     
                     if return_grad:
-                        dTAUGAS[:,0,IGAS,:] = k[:,:,i] * SQ_CM_TO_SQ_METER  #dTAUGAS/dAMOUNT (m2)
+                        dTAUGAS[:,0,IGAS,:] = k[:,:,i] * cm2_to_m2  #dTAUGAS/dAMOUNT (m2)
                         dTAUGAS[:,0,self.AtmosphereX.NVMR,:] = dTAUGAS[:,0,self.AtmosphereX.NVMR,:] + dkdT[:,:,i] * VLOSDENS #dTAUGAS/dT
                         self.dTAUGAS_DLNP[:,0,:] += dkdlnp[:,:,i] * VLOSDENS #dTAUGAS/dln(PRESS)
 
@@ -4041,23 +4008,22 @@ class ForwardModel_0:
                     self_frac = np.sum(ave_vmr[igas_all_isotopes]) / np.sum(ave_vmr[:])
                     amb_frac[igas,0] = 1.0 - self_frac
 
-
                 #Calculating the absorption cross sections
                 if return_grad:
-                    k,dkdT = self.SpectroscopyX.calc_klblg_online(self.LayerX.NLAY,self.LayerX.PRESS/ATM_TO_PASCAL,self.LayerX.TEMP,amb_frac=amb_frac)
+                    k,dkdT = self.SpectroscopyX.calc_klblg_online(self.LayerX.NLAY,self.LayerX.PRESS/atm_to_pascal,self.LayerX.TEMP,amb_frac=amb_frac)
                 else:
-                    k = self.SpectroscopyX.calc_klbl_online(self.LayerX.NLAY,self.LayerX.PRESS/ATM_TO_PASCAL,self.LayerX.TEMP,amb_frac=amb_frac)
+                    k = self.SpectroscopyX.calc_klbl_online(self.LayerX.NLAY,self.LayerX.PRESS/atm_to_pascal,self.LayerX.TEMP,amb_frac=amb_frac)
 
                 igas = np.empty((self.SpectroscopyX.NGAS,), dtype=int)
                 for i, (mol_id, iso_id) in enumerate(zip(self.SpectroscopyX.ID,self.SpectroscopyX.ISO)):
                     igas[i] = self.AtmosphereX.locate_gas(mol_id, iso_id)
 
                 #Calculating vertical column density in each self.LayerX
-                VLOSDENS = self.LayerX.AMOUNT * SQ_CM_TO_SQ_METER   #m-2
+                VLOSDENS = self.LayerX.AMOUNT * cm2_to_m2   #m-2
                 TAUGAS[:,0] = k * VLOSDENS[None,:,igas]
                 
                 if return_grad:
-                    dTAUGAS[:,0,igas] = np.moveaxis(k,-1,-2)[...] * SQ_CM_TO_SQ_METER
+                    dTAUGAS[:,0,igas] = np.moveaxis(k,-1,-2)[...] * cm2_to_m2
                     dTAUGAS[:,0,self.AtmosphereX.NVMR] = np.sum(dkdT * VLOSDENS[:,igas],axis=-1) #dTAUGAS/dT
                 
                 #Combining the gaseous opacity in each self.LayerX
@@ -4066,15 +4032,15 @@ class ForwardModel_0:
             elif self.SpectroscopyX.ILBL == SpectralCalculationModeEnum.K_TABLES:    #K-table
                 #Calculating the k-coefficients for each gas in each self.LayerX
                 if return_grad:
-                    k_gas,dkgasdT,dkgasdlnp = self.SpectroscopyX.calc_kg(self.LayerX.NLAY,self.LayerX.PRESS/ATM_TO_PASCAL,self.LayerX.TEMP,return_dlnp=True) # (NWAVE,NG,NLAY,NGAS)
+                    k_gas,dkgasdT,dkgasdlnp = self.SpectroscopyX.calc_kg(self.LayerX.NLAY,self.LayerX.PRESS/atm_to_pascal,self.LayerX.TEMP,return_dlnp=True) # (NWAVE,NG,NLAY,NGAS)
                 else:
-                    k_gas = self.SpectroscopyX.calc_k(self.LayerX.NLAY,self.LayerX.PRESS/ATM_TO_PASCAL,self.LayerX.TEMP) # (NWAVE,NG,NLAY,NGAS) 
+                    k_gas = self.SpectroscopyX.calc_k(self.LayerX.NLAY,self.LayerX.PRESS/atm_to_pascal,self.LayerX.TEMP) # (NWAVE,NG,NLAY,NGAS) 
 
                 f_gas = np.zeros([self.SpectroscopyX.NGAS,self.LayerX.NLAY])
                 #utotl = np.zeros(self.LayerX.NLAY)
                 for i in range(self.SpectroscopyX.NGAS):
                     IGAS = self.AtmosphereX.locate_gas(self.SpectroscopyX.ID[i],self.SpectroscopyX.ISO[i])
-                    f_gas[i,:] = self.LayerX.AMOUNT[:,IGAS] * SQ_CM_TO_SQ_METER  #Vertical column density of the radiatively active gases in cm-2
+                    f_gas[i,:] = self.LayerX.AMOUNT[:,IGAS] * cm2_to_m2  #Vertical column density of the radiatively active gases in cm-2
 
                 #Combining the k-distributions of the different gases in each self.LayerX, as well as their gradients
                 if return_grad:
@@ -4085,7 +4051,7 @@ class ForwardModel_0:
                     #Calculating the gradients of each self.LayerX and for each gas
                     for i in range(self.SpectroscopyX.NGAS):
                         IGAS = self.AtmosphereX.locate_gas(self.SpectroscopyX.ID[i],self.SpectroscopyX.ISO[i])
-                        dTAUGAS[:,:,IGAS,:] = dk_layer[:,:,:,i] * SQ_CM_TO_SQ_METER  #dTAU/dAMOUNT (m2)
+                        dTAUGAS[:,:,IGAS,:] = dk_layer[:,:,:,i] * cm2_to_m2  #dTAU/dAMOUNT (m2)
 
                     dTAUGAS[:,:,self.AtmosphereX.NVMR,:] = dk_layer[:,:,:,self.SpectroscopyX.NGAS] #dTAU/dT
 
@@ -4206,7 +4172,7 @@ class ForwardModel_0:
         if self.optical_gradients:
             self.extra_rows['pops'] = sorted({rec['idust'] for rec in self.optical_gradients})
         for idust in self.extra_rows['pops']:
-            dTAUK = self.LayerX.CONT[LAYINC,idust] * SQ_CM_TO_SQ_METER * SCALE     #(NLAYIN,NPATH)
+            dTAUK = self.LayerX.CONT[LAYINC,idust] * cm2_to_m2 * SCALE     #(NLAYIN,NPATH)
             self.extra_rows['kext'].append(NPAR + len(rows))
             rows.append(np.broadcast_to(dTAUK, dTAUTOT_LAYINC.shape[0:2] + dTAUK.shape))
 
@@ -4222,10 +4188,13 @@ class ForwardModel_0:
 
     ###############################################################################################
 
-    def calculate_layer_opacity(self, return_grad=False,
-                                      include_tau_gas=True,
-                                      include_tau_dust=True,
-                                      include_tau_cia=True):
+    def calculate_layer_opacity(
+            self, 
+            return_grad=False,
+            include_tau_gas=True,
+            include_tau_dust=True,
+            include_tau_cia=True
+    ):
         #There will be different kinds of opacities:
         #   Line opacity due to gaseous absorption (K-tables or LBL-tables)
         #   Continuum opacity due to aerosols coming from the extinction coefficient
@@ -4249,6 +4218,7 @@ class ForwardModel_0:
         else:
             TAUGAS = np.zeros((self.SpectroscopyX.NWAVE,self.SpectroscopyX.NG,self.LayerX.NLAY)) #(NWAVE,NG,NLAY)
             dTAUGAS = np.zeros((self.SpectroscopyX.NWAVE,self.SpectroscopyX.NG,self.AtmosphereX.NVMR+2+self.ScatterX.NDUST,self.LayerX.NLAY)) #(NWAVE,NG,NLAY,NGAS+2+NDUST)
+        #print(f'TESTING :: {TAUGAS=}')
         self.LayerX.TAUGAS = TAUGAS
         
         #Calculating the continuum absorption by gaseous species
@@ -4266,7 +4236,7 @@ class ForwardModel_0:
         else:
             TAUCIA = np.zeros((self.SpectroscopyX.NWAVE,self.LayerX.NLAY)) #(NWAVE,NG,NLAY)
             dTAUCIA = np.zeros((self.SpectroscopyX.NWAVE,self.LayerX.NLAY,self.AtmosphereX.NVMR+2+self.ScatterX.NDUST)) #(NWAVE,NLAY,NGAS+2+NDUST)
-
+        #print(f'TESTING :: {TAUCIA=}')
         
         if return_grad and dTAUCIA is not None:
             dTAUCON[:,0:self.AtmosphereX.NVMR,:] = dTAUCON[:,0:self.AtmosphereX.NVMR,:] + np.transpose(np.transpose(dTAUCIA[:,:,0:self.AtmosphereX.NVMR],axes=(2,0,1)) / (self.LayerX.TOTAM.T),axes=(1,0,2)) #dTAUCIA/dAMOUNT (m2)
@@ -4281,6 +4251,7 @@ class ForwardModel_0:
         #################################################################################################################
 
         TAURAY,dTAURAY = self.calc_tau_rayleigh(MakePlot=False)  #(NWAVE,NLAY)
+        #print(f'TESTING :: {TAURAY=}')
         self.LayerX.TAURAY = TAURAY
         self.dTAURAY = dTAURAY if return_grad else None  #Kept for the multiple scattering gradients
         
@@ -4303,11 +4274,14 @@ class ForwardModel_0:
         #Calculating the total optical depth for the aerosols
         TAUDUST1 = np.clip(np.nan_to_num(TAUDUST1),0,1e20)
         
-        _lgr.info(f"CIRSrad :: Aerosol optical depths at  {(self.SpectroscopyX.WAVE[0],' :: ',np.sum(TAUDUST1[0,:,:],axis=0))}")
+        _lgr.info(f"Aerosol optical depths at  {(self.SpectroscopyX.WAVE[0],' :: ',np.sum(TAUDUST1[0,:,:],axis=0))}")
         
         #Adding the opacity by the different dust populations
         TAUDUST = np.sum(TAUDUST1,2)  #(NWAVE,NLAYER) Absorption + Scattering
         TAUSCAT = np.sum(TAUCLSCAT,2)  #(NWAVE,NLAYER) Scattering
+        #print(f'TESTING :: {TAUDUST=}')
+        #print(f'TESTING :: {TAUSCAT=}')
+        #print(f'TESTING :: {TAUCLSCAT=}')
 
         self.LayerX.TAUDUST = TAUDUST
         self.LayerX.TAUSCAT = TAUSCAT
@@ -4326,6 +4300,7 @@ class ForwardModel_0:
         
         #(NWAVE,NG,NLAY)
         TAUTOT = TAUGAS + TAUCIA[:,None,:] + TAUDUST[:,None,:] + TAURAY[:,None,:]
+        #print(f'TESTING :: {TAUTOT=}')
         
         if return_grad:
             #(NWAVE,NG,NVMR+2+NDUST,NLAY)
@@ -4339,7 +4314,7 @@ class ForwardModel_0:
         #Calculating the line-of-sight opacities
         #################################################################################################################
 
-        _lgr.info('CIRSradg :: Calculating TOTAL line-of-sight opacity')
+        _lgr.info('Calculating TOTAL line-of-sight opacity')
         
         #Calculating the line-of-sight opacities
         TAUTOT_LAYINC = TAUTOT[:,:,self.PathX.LAYINC[:,:]] * self.PathX.SCALE[:,:]  #(NWAVE,NG,NLAYIN,NPATH)
@@ -4403,7 +4378,7 @@ class ForwardModel_0:
                     igasx = np.where( (self.AtmosphereX.ID==self.EmissionsX.ID[igas,iemi]) & (self.AtmosphereX.ISO==self.EmissionsX.ISO[igas,iemi]) )[0][0]
                     
                     #Calculating the vertical column density in cm-2
-                    VLOSDENS = self.LayerX.AMOUNT[:,igasx] * SQ_CM_TO_SQ_METER   #cm-2
+                    VLOSDENS = self.LayerX.AMOUNT[:,igasx] * cm2_to_m2   #cm-2
 
                     #Calculating the emitted radiance from the layer
                     EMI[:,:] += emission_rate[:,:,iemi] * VLOSDENS[np.newaxis,:] / (4.*np.pi) #photons s-1 cm-2 sr-1 um-1
@@ -4445,7 +4420,7 @@ class ForwardModel_0:
             TAUTOT_PATH,
             dTAUTOT_LAYINC,
             return_grad = False
-        ) -> tuple[np.ndarray, None|np.ndarray]:
+    ) -> tuple[np.ndarray, None|np.ndarray]:
         SPECOUT = np.exp(-(TAUTOT_PATH))  #(NWAVE,NG,NPATH)
         #del TAUTOT_PATH
 
@@ -4470,7 +4445,7 @@ class ForwardModel_0:
     def calculate_absorption_spectrum(
             TAUTOT_PATH,
             return_grad = False
-        ) -> tuple[np.ndarray]:
+    ) -> tuple[np.ndarray]:
         SPECOUT = 1.0 - np.exp(-(TAUTOT_PATH)) #(NWAVE,NG,NPATH)
         return SPECOUT, None
     
@@ -4481,7 +4456,7 @@ class ForwardModel_0:
             EMITOT_LAYINC,
             dEMITOT_LAYINC,
             return_grad = False
-        ) -> tuple[np.ndarray, None|np.ndarray, None|np.ndarray]:
+    ) -> tuple[np.ndarray, None|np.ndarray, None|np.ndarray]:
         
         _lgr.info('CIRSradg :: Calculating THERMAL_EMISSION')
         
@@ -4591,7 +4566,7 @@ class ForwardModel_0:
             self,
             TAUTOT_LAYINC,
             return_grad = False
-        ) -> np.ndarray:
+    ) -> np.ndarray:
 
         _lgr.info('CIRSrad :: Performing single scattering calculation')
  
@@ -4682,21 +4657,21 @@ class ForwardModel_0:
     def calculate_downward_multiple_scattering_spectrum(
             self,
             return_grad = False
-        ) -> np.ndarray:
+    ) -> np.ndarray:
         raise NotImplementedError('Downwards flux calculation at the bottom of the atmosphere is not implemented')
 
     def calculate_multiple_scattering_spectrum(
             self,
             return_grad = False,
             dTAUTOT_LAYINC = None,
-        )->np.ndarray | tuple[np.ndarray,np.ndarray,np.ndarray]:
+    )->np.ndarray | tuple[np.ndarray,np.ndarray,np.ndarray]:
         """
-        Spectrum with the multiple scattering (adding-doubling) calculation
+            Spectrum with the multiple scattering (adding-doubling) calculation
 
-        If return_grad, also returns the gradients with respect to the layer properties in the same form as
-        calculate_thermal_emission_spectrum, from the derivatives calculated in reverse mode (scloud11wave_adjoint):
-        dSPECOUT(NWAVE,NG,NVMR+2+NDUST,NLAYIN,NPATH) and dTSURF(NWAVE,NG,NPATH). dTAUTOT_LAYINC are the derivatives of
-        the line-of-sight opacities from calculate_layer_opacity.
+            If return_grad, also returns the gradients with respect to the layer properties in the same form as
+            calculate_thermal_emission_spectrum, from the derivatives calculated in reverse mode (scloud11wave_adjoint):
+            dSPECOUT(NWAVE,NG,NVMR+2+NDUST,NLAYIN,NPATH) and dTSURF(NWAVE,NG,NPATH). dTAUTOT_LAYINC are the derivatives of
+            the line-of-sight opacities from calculate_layer_opacity.
         """
         _lgr.info('CIRSrad :: Performing multiple scattering calculation')
         _lgr.info(f"CIRSrad :: NF =  {(self.ScatterX.NF,'; NMU = ',self.ScatterX.NMU,'; NPHI = ',self.ScatterX.NPHI)}")
@@ -4730,10 +4705,13 @@ class ForwardModel_0:
 
     ################################################################################################
 
-    def CIRSrad(self, return_grad=False, 
-                      include_tau_gas=True,
-                      include_tau_dust=True,
-                      include_tau_cia=True):
+    def CIRSrad(
+            self, 
+            return_grad=False, 
+            include_tau_gas=True,
+            include_tau_dust=True,
+            include_tau_cia=True
+    ) -> np.ndarray | tuple[np.ndarray, np.ndarray, np.ndarray]:
 
         """
             FUNCTION NAME : CIRSrad()
@@ -4771,11 +4749,7 @@ class ForwardModel_0:
             MODIFICATION HISTORY : Juan Alday (25/07/2021)
 
         """
-
-        #import matplotlib as matplotlib
-        #from scipy import interpolate
-        #from copy import copy
-
+        
         #Initialise some arrays
         ###################################
 
@@ -4785,10 +4759,12 @@ class ForwardModel_0:
             TAUTOT_LAYINC, 
             TAUTOT_PATH, 
             dTAUTOT_LAYINC,
-        ) = self.calculate_layer_opacity(return_grad,
-                                         include_tau_gas=include_tau_gas,
-                                         include_tau_cia=include_tau_cia,
-                                         include_tau_dust=include_tau_dust)
+        ) = self.calculate_layer_opacity(
+            return_grad,
+            include_tau_gas=include_tau_gas,
+            include_tau_cia=include_tau_cia,
+            include_tau_dust=include_tau_dust
+        )
 
         #TAUTOT_LAYINC is the line-of-sight opacity in each layer and path (NWAVE,NG,NLAYIN,NPATH)
         #TAUTOT_PATH is the line-of-sight opacity integrated across all layers (NWAVE,NG,NPATH)
@@ -4925,25 +4901,25 @@ class ForwardModel_0:
 
     def calc_tau_cia(self,ISPACE=None,WAVEC=None,CIA=None,Atmosphere=None,Layer=None,MakePlot=False):
         """
-        Calculate the CIA opacity in each atmospheric layer
-        This is the new version developed for archNEMESIS (more versatile in terms of CIA pairs included)
-        
-        @param ISPACE: int
-            Flag indicating whether the calculation must be performed in wavenumbers (0) or wavelength (1)
-        @param WAVEC: int
-            Wavenumber (cm-1) or wavelength array (um)
-        @param CIA: class
-            Python class defining the CIA cross sections
-        @param Atmosphere: class
-            Python class defining the reference atmosphere
-        @param Layer: class
-            Layer :: Python class defining the layering scheme to be applied in the calculations
+            Calculate the CIA opacity in each atmospheric layer
+            This is the new version developed for archNEMESIS (more versatile in terms of CIA pairs included)
+            
+            @param ISPACE: int
+                Flag indicating whether the calculation must be performed in wavenumbers (0) or wavelength (1)
+            @param WAVEC: int
+                Wavenumber (cm-1) or wavelength array (um)
+            @param CIA: class
+                Python class defining the CIA cross sections
+            @param Atmosphere: class
+                Python class defining the reference atmosphere
+            @param Layer: class
+                Layer :: Python class defining the layering scheme to be applied in the calculations
 
-        Outputs
-        ________
+            Outputs
+            ________
 
-        TAUCIA(NWAVE,NLAY) :: CIA optical depth in each atmospheric layer
-        dTAUCIA(NWAVE,NLAY,NVMR+2) :: Rate of change of CIA optical depth with:
+            TAUCIA(NWAVE,NLAY) :: CIA optical depth in each atmospheric layer
+            dTAUCIA(NWAVE,NLAY,NVMR+2) :: Rate of change of CIA optical depth with:
                                  (0 to NVMR-1) Gaseous VMRs
                                  (NVMR) Temperature
                                  (NVMR+1) para-H2 fraction
@@ -4989,7 +4965,7 @@ class ForwardModel_0:
         INORMALD = CIA.locate_INORMAL_pairs()
         
         #Calculating the factor to be multiplied by the cross sections to get total optical depth
-        TOTAM = Layer.TOTAM * SQ_CM_TO_SQ_METER #Total column density in each layer (cm-2)
+        TOTAM = Layer.TOTAM * cm2_to_m2 #Total column density in each layer (cm-2)
         XLEN = Layer.DELH * 1.0e2 #Height of each layer (cm)
         XFAC = TOTAM**2. / XLEN   #molec^2 cm-5, which multiplied by cross sections in cm5 molec-2 gives unitless optical depth
         
@@ -5522,10 +5498,10 @@ class ForwardModel_0:
             # Calculating the opacity at each layer
             for j in range(Layer.NLAY):
                 DUSTCOLDENS = Layer.CONT[j, i]  # particles/m2
-                TAUDUST[:, j, i] = kext * SQ_CM_TO_SQ_METER * DUSTCOLDENS
-                TAUCLSCAT[:, j, i] = ksca * SQ_CM_TO_SQ_METER * DUSTCOLDENS
-                dTAUDUSTdq[:, j, i] = kext * SQ_CM_TO_SQ_METER  # dtau/dAMOUNT (m2)
-                dTAUCLSCATdq[:, j, i] = ksca * SQ_CM_TO_SQ_METER  # dtau/dAMOUNT (m2)
+                TAUDUST[:, j, i] = kext * cm2_to_m2 * DUSTCOLDENS
+                TAUCLSCAT[:, j, i] = ksca * cm2_to_m2 * DUSTCOLDENS
+                dTAUDUSTdq[:, j, i] = kext * cm2_to_m2  # dtau/dAMOUNT (m2)
+                dTAUCLSCATdq[:, j, i] = ksca * cm2_to_m2  # dtau/dAMOUNT (m2)
 
         return TAUDUST, TAUCLSCAT, dTAUDUSTdq, dTAUCLSCATdq
 
@@ -5630,14 +5606,14 @@ class ForwardModel_0:
             TAUGAS = np.zeros((self.SpectroscopyX.NWAVE,self.SpectroscopyX.NG,self.LayerX.NLAY,self.SpectroscopyX.NGAS))  #Vertical opacity of each gas in each layer
 
             #Calculating the cross sections for each gas in each layer
-            k = self.SpectroscopyX.calc_klbl(self.LayerX.NLAY,self.LayerX.PRESS/ATM_TO_PASCAL,self.LayerX.TEMP)
+            k = self.SpectroscopyX.calc_klbl(self.LayerX.NLAY,self.LayerX.PRESS/atm_to_pascal,self.LayerX.TEMP,WAVECALC=self.SpectroscopyX.WAVE)
 
             for i in range(self.SpectroscopyX.NGAS):
                 IGAS = np.where( (self.AtmosphereX.ID==self.SpectroscopyX.ID[i]) & (self.AtmosphereX.ISO==self.SpectroscopyX.ISO[i]) )
                 IGAS = IGAS[0]
 
                 #Calculating vertical column density in each layer
-                VLOSDENS = self.LayerX.AMOUNT[:,IGAS].T * SQ_CM_TO_SQ_METER   #cm-2
+                VLOSDENS = self.LayerX.AMOUNT[:,IGAS].T * cm2_to_m2   #cm-2
 
                 #Calculating vertical opacity for each gas in each layer
                 TAUGAS[:,0,:,i] = k[:,:,i] * VLOSDENS
@@ -5651,7 +5627,7 @@ class ForwardModel_0:
         elif self.SpectroscopyX.ILBL == SpectralCalculationModeEnum.K_TABLES:    #K-table
 
             #Calculating the k-coefficients for each gas in each layer
-            k_gas,dkgasdT = self.SpectroscopyX.calc_kg(self.LayerX.NLAY,self.LayerX.PRESS/ATM_TO_PASCAL,self.LayerX.TEMP,WAVECALC=self.SpectroscopyX.WAVE) # (NWAVE,NG,NLAY,NGAS)
+            k_gas,dkgasdT = self.SpectroscopyX.calc_kg(self.LayerX.NLAY,self.LayerX.PRESS/atm_to_pascal,self.LayerX.TEMP,WAVECALC=self.SpectroscopyX.WAVE) # (NWAVE,NG,NLAY,NGAS)
 
             f_gas = np.zeros((self.SpectroscopyX.NGAS,self.LayerX.NLAY))
             #utotl = np.zeros(self.LayerX.NLAY)
@@ -5660,7 +5636,7 @@ class ForwardModel_0:
                 IGAS = IGAS[0]
 
                 #When using gradients
-                f_gas[i,:] = self.LayerX.AMOUNT[:,IGAS[0]] * SQ_CM_TO_SQ_METER  #Vertical column density of the radiatively active gases in cm-2
+                f_gas[i,:] = self.LayerX.AMOUNT[:,IGAS[0]] * cm2_to_m2  #Vertical column density of the radiatively active gases in cm-2
 
             #Combining the k-distributions of the different gases in each layer
             k_layer,dk_layer = k_overlapg_fast(self.SpectroscopyX.DELG,k_gas,dkgasdT,f_gas)
@@ -5683,34 +5659,42 @@ class ForwardModel_0:
     ###############################################################################################
     ###############################################################################################
     
-    def scloud11wave(self, WAVE, Scatter, Surface, Layer, Measurement, Path, SOLAR):
+    def scloud11wave(
+            self, 
+            WAVE        : np.ndarray, 
+            Scatter     : ans.Scatter_0, 
+            Surface     : ans.Surface_0, 
+            Layer       : ans.Layer_0, 
+            Measurement : ans.Measurement_0, 
+            Path        : Path_0, 
+            SOLAR       : np.ndarray
+    ) -> np.ndarray: # [NWAVE]
         """
+            Compute emergent intensity at top of multilayer cloud using the
+            matrix operator algorithm.  Diffuse incident radiation is allowed
+            at the bottom and single-beam incident radiation (sunlight) at
+            the top. 
 
-        Compute emergent intensity at top of multilayer cloud using the
-        matrix operator algorithm.  Diffuse incident radiation is allowed
-        at the bottom and single-beam incident radiation (sunlight) at
-        the top. 
+            If the emission angle is >90, then it is assumed that the observer is
+            at the surface or bottom atmospheric layer and looking up. If the emission
+            angle is <90, then it is assumed that the observer is at the top of the
+            atmosphere and looking down towards the surface.
+    
+            Inputs
+            ________
 
-        If the emission angle is >90, then it is assumed that the observer is
-        at the surface or bottom atmospheric layer and looking up. If the emission
-        angle is <90, then it is assumed that the observer is at the top of the
-        atmosphere and looking down towards the surface.
- 
-        Inputs
-        ________
+            WAVE :: Calculation wavelengths or wavenumbers
+            Scatter :: Python class defining the scattering setup
+            Surface :: Python class defining the surface setup
+            Layer :: Python class defining the properties of each layer including the optical depths
+            Measurement :: Python class defining the measurement
+            Path :: Python class defining the calculation paths (i.e. viewing angles)
+            SOLAR(NWAVE) :: Solar flux 
 
-        WAVE :: Calculation wavelengths or wavenumbers
-        Scatter :: Python class defining the scattering setup
-        Surface :: Python class defining the surface setup
-        Layer :: Python class defining the properties of each layer including the optical depths
-        Measurement :: Python class defining the measurement
-        Path :: Python class defining the calculation paths (i.e. viewing angles)
-        SOLAR(NWAVE) :: Solar flux 
+            Outputs
+            ________
 
-        Outputs
-        ________
-
-        SPECOUT(NWAVE) :: Modelled radiance 
+            SPECOUT(NWAVE) :: Modelled radiance 
 
         """
         
@@ -5940,7 +5924,7 @@ class ForwardModel_0:
             extra = self.extra_rows
             if extra is not None:
                 for irow, icont in zip(extra['ksca'], extra['pops']):
-                    d[:, :, irow, :] += dI_cl[:, :, :, icont] * (Layer.CONT[lay, icont] * SQ_CM_TO_SQ_METER)[None, None, :]
+                    d[:, :, irow, :] += dI_cl[:, :, :, icont] * (Layer.CONT[lay, icont] * cm2_to_m2)[None, None, :]
             #Planck function
             d[:, :, NVMR, :] += dI_bb * dBBdT[:, lay][:, None, :]
             #Lower boundary
@@ -6399,7 +6383,7 @@ def calc_tau_rayleighj(ISPACE,WAVEC,TOTAM):
     NLAY = len(TOTAM)
 
     if ISPACE==WaveUnitEnum.Wavenumber_cm:
-        LAMBDA = 1./WAVEC * CM_TO_METER  #Wavelength in metres
+        LAMBDA = 1./WAVEC * cm_to_m  #Wavelength in metres
         x = 1.0/(LAMBDA * 1.0e6)
     elif ISPACE==WaveUnitEnum.Wavelength_um:
         LAMBDA = WAVEC * 1.0e-6 #Wavelength in metres
@@ -6463,7 +6447,7 @@ def calc_tau_rayleighv(ISPACE,WAVEC,TOTAM):
     NLAY = len(TOTAM)
 
     if ISPACE==WaveUnitEnum.Wavenumber_cm:
-        LAMBDA = 1./WAVEC * CM_TO_MICRON  #Wavelength in microns
+        LAMBDA = 1./WAVEC * cm_to_um  #Wavelength in microns
         #x = 1.0/(LAMBDA*1.0e6)
     elif ISPACE == WaveUnitEnum.Wavelength_um:
         LAMBDA = WAVEC #Wavelength in microns
@@ -6473,7 +6457,7 @@ def calc_tau_rayleighv(ISPACE,WAVEC,TOTAM):
     C = 8.8e-28   #provided by B. Bezard
 
     #Calculating the scattering cross sections in m2
-    k_rayleighv = C/LAMBDA**4. * SQ_CM_TO_SQ_METER #(NWAVE)
+    k_rayleighv = C/LAMBDA**4. * cm2_to_m2 #(NWAVE)
     
     #Calculating the Rayleigh opacities in each layer
     tau_ray = np.zeros((NWAVE,NLAY))
@@ -6513,7 +6497,7 @@ def calc_tau_rayleighv2(ISPACE,WAVEC,TOTAM):
     NLAY = len(TOTAM)
 
     if ISPACE==WaveUnitEnum.Wavenumber_cm:
-        LAMBDA = 1./WAVEC * CM_TO_MICRON  #Wavelength in microns
+        LAMBDA = 1./WAVEC * cm_to_um  #Wavelength in microns
         #x = 1.0/(LAMBDA*1.0e6)
     elif ISPACE == WaveUnitEnum.Wavelength_um:
         LAMBDA = WAVEC #Wavelength in microns
@@ -6524,7 +6508,7 @@ def calc_tau_rayleighv2(ISPACE,WAVEC,TOTAM):
     dens = 2.5475605e+19
 
     #wave in microns -> cm
-    lam = LAMBDA*MICRON_TO_CM
+    lam = LAMBDA*um_to_cm
 
     #King factor (taken from Ityaksov et al.)
     f_king = 1.14 + (25.3e-12)/(lam*lam)
@@ -6538,7 +6522,7 @@ def calc_tau_rayleighv2(ISPACE,WAVEC,TOTAM):
     factor1 = ( (n*n-1)/(n*n+2.0) )**2.
 
     k_rayleighv = (24.*np.pi**3./lam**4./dens**2.) * factor1 * f_king  #cm2
-    k_rayleighv = k_rayleighv * SQ_CM_TO_SQ_METER
+    k_rayleighv = k_rayleighv * cm2_to_m2
 
     #Calculating the Rayleigh opacities in each layer
     tau_ray = np.zeros((NWAVE,NLAY))
@@ -6626,11 +6610,9 @@ def calc_tau_rayleighls(ISPACE,WAVEC,ID,ISO,VMR,TOTAM):
     comp[:,2] = fch4h2 * comp[:,0]                #CH4
     comp[:,3] = fnh3[:]                           #NH3
     
-    #loschpm3 is molecules per cubic micron at STP
-    loschpm3 = 2.687e19 / CUBIC_CM_TO_CUBIC_MICRON   # constant = 1e12
     
     if ISPACE==WaveUnitEnum.Wavenumber_cm:
-        wl = 1./WAVEC * CM_TO_MICRON  #Wavelength in microns
+        wl = 1./WAVEC * cm_to_um  #Wavelength in microns
     elif ISPACE == WaveUnitEnum.Wavelength_um:
         wl = WAVEC #Wavelength in microns
     else:
@@ -6662,10 +6644,10 @@ def calc_tau_rayleighls(ISPACE,WAVEC,ID,ISO,VMR,TOTAM):
             xc1[ilay,:] = xc1[ilay,:] + (nr**2.0 - 1.0)**2.0*comp[ilay,j]*(6.0+3.0*D[j])/(6.0-7.0*D[j])
         sumwt[:] = sumwt[:] + comp[:,j]
 
-    fact=8.0*(np.pi**3.0)/(3.0*(wl**4.0)*(loschpm3**2.0))   #(NWAVE)
+    fact=8.0*(np.pi**3.0)/(3.0*(wl**4.0)*(igl_rho_n_STP_um**2.0))   #(NWAVE)
 
     #average cross section in m^2 per molecule 
-    k_rayleighls=np.transpose(fact*xc1*SQ_MICRON_TO_SQ_CM)/sumwt * SQ_CM_TO_SQ_METER #(NWAVE,NLAY)
+    k_rayleighls=np.transpose(fact*xc1*um2_to_cm2)/sumwt * cm2_to_m2 #(NWAVE,NLAY)
     
     #Calculating the Rayleigh opacities in each layer
     tau_ray = np.zeros((NWAVE,NLAY))
@@ -6739,14 +6721,14 @@ def calc_tau_rayleighls_gas(ISPACE,WAVEC,ID,ISO,VMR,TOTAM):
 
     #Scattering cross section of each of the four gases (as in calc_tau_rayleighls)
     if ISPACE==WaveUnitEnum.Wavenumber_cm:
-        wl = 1./WAVEC * CM_TO_MICRON
+        wl = 1./WAVEC * cm_to_um
     else:
         wl = WAVEC
     A = np.array((13.58e-5, 3.48e-5, 37.0e-5, 37.0e-5))
     B = np.array((7.52e-3,  2.3e-3, 12.0e-3, 12.0e-3))
     D = np.array((0.0221,   0.025,    .0922, .0922))
-    loschpm3 = 2.687e19 / CUBIC_CM_TO_CUBIC_MICRON
-    fact = 8.0*(np.pi**3.0)/(3.0*(wl**4.0)*(loschpm3**2.0)) * SQ_MICRON_TO_SQ_CM * SQ_CM_TO_SQ_METER
+    loschpm3 = 2.687e19 / cm3_to_um3
+    fact = 8.0*(np.pi**3.0)/(3.0*(wl**4.0)*(loschpm3**2.0)) * um2_to_cm2 * cm2_to_m2
     sigma = np.zeros((4, NWAVE))
     for j in range(4):
         nr = 1.0 + A[j]*(1.0+B[j]/wl**2.)

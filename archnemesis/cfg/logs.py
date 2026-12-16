@@ -3,6 +3,11 @@ Configures logging for the package
 """
 import sys
 import logging
+from contextlib import contextmanager
+
+from .build_environment import BUILD_NAME
+
+
 
 NOTSET = logging.NOTSET
 DEBUG = logging.DEBUG
@@ -10,6 +15,20 @@ INFO = logging.INFO
 WARN = logging.WARN
 ERROR = logging.ERROR
 CRITICAL = logging.CRITICAL
+
+DETAIL = 15 # Extra information for explanatory purposes (DEBG=10, INFO=20)
+logging.addLevelName(DETAIL, 'DETAIL')
+
+if BUILD_NAME == 'DEVELOPMENT':
+    # Should never be used in production. Therefore defined inside this if-statement
+    # so any use outside of development will throw an error.
+    # This is intended to be a way to get quick output when developing archNEMESIS
+    # so production code should never use it.
+    DEV = 100 # Logs information used when developing,
+    logging.addLevelName(DEV, 'DEV')
+
+
+NEW_LOGGER_ADAPTOR_LEVEL = logging.NOTSET
 
 pkg_lgr = logging.getLogger("archnemesis")
 pkg_lgr.setLevel(logging.INFO)
@@ -85,7 +104,7 @@ class LogAdaptorFilter():
     
     def getLevel(self, adaptor_name : str):
         #print(f'LogAdaptorFilter::getLevel {adaptor_name=}')
-        return self.adaptor_level_map.get(adaptor_name, logging.NOTSET)
+        return self.adaptor_level_map.get(adaptor_name, NEW_LOGGER_ADAPTOR_LEVEL)
     
     
 
@@ -101,12 +120,12 @@ class ArchnemesisLoggerAdaptor(logging.LoggerAdapter):
     def __init__(self, name, logger):
         super().__init__(logger, extra={"adaptor_name": name})
         self.adaptor_name = name
-        self.level = logging.NOTSET
+        self.level = NEW_LOGGER_ADAPTOR_LEVEL
         
     def setLevel(self, level):
         #print(f'ArchnemesisLoggerAdaptor::setLevel() {level=}')
         self.level = level
-        log_adaptor_filter.setLevel(self.adaptor_name, level)
+        log_adaptor_filter.setLevel(self.adaptor_name, self.level)
     
     def isEnabledFor(self, level):
         #print(f'ArchnemesisLoggerAdaptor::isEnabledFor() {level=}')
@@ -119,6 +138,17 @@ class ArchnemesisLoggerAdaptor(logging.LoggerAdapter):
     def process(self, msg, kwargs):
         #print(f'ArchnemesisLoggerAdaptor::process() {msg=} {kwargs=}')
         return msg, kwargs
+    
+    # Custom logger levels
+    def detail(self, msg, *args, **kwargs):
+        kwargs['stacklevel'] = kwargs.get('stacklevel', 1) + 1
+        return self.log(DETAIL, msg, *args, **kwargs)
+    
+    def dev(self, msg, *args, **kwargs):
+        if BUILD_NAME != 'DEVELOPMENT':
+            raise RuntimeError(f'`DEV` logging level should NEVER be used outside of a development environment (current environment is "{BUILD_NAME}"). Set the environment variable "ARCHNEMESIS_BUILD_NAME" to "DEVELOPMENT" to be a development environment.')
+        kwargs['stacklevel'] = kwargs.get('stacklevel', 1) + 1
+        return self.log(DEV, msg, *args, **kwargs)
 
 Logger = ArchnemesisLoggerAdaptor
 
@@ -154,28 +184,37 @@ def resetLogFormat(progress : bool = False):
 
 _packagewide_level_stack : list[tuple[int,int]] = []
 
-def set_packagewide_level(log_level : int):
+def set_packagewide_level(log_level : int, progress_log_level : None | int = None):
     """
     Sets the logging level of the package and progress loggers at once.
     """
     pkg_lgr.setLevel(log_level)
-    progress_lgr.setLevel(log_level)
+    progress_lgr.setLevel(progress_log_level if progress_log_level is not None else log_level)
 
-def push_packagewide_level(log_level : int):
+def push_packagewide_level(log_level : None | int, progress_log_level : int | None = None):
     """
     Saves the current packagewide logging level and sets it to `log_level`.
     Undo with `pop_packagewide_level()`.
     """
     _packagewide_level_stack.append((pkg_lgr.level, progress_lgr.level))
-    set_packagewide_level(log_level)
+    set_packagewide_level(
+        (log_level if (log_level is not None) else pkg_lgr.level), 
+        progress_log_level
+    )
 
 def pop_packagewide_level():
     """
     Restores the packagewide logging level saved by the last `push_packagewide_level(...)`.
     """
-    pkg_level, progress_level = _packagewide_level_stack.pop()
-    pkg_lgr.setLevel(pkg_level)
-    progress_lgr.setLevel(progress_level)
+    if len(_packagewide_level_stack) > 0:
+        pkg_level, progress_level = _packagewide_level_stack.pop()
+        set_packagewide_level(pkg_level, progress_level)
+
+@contextmanager
+def packagewide_level_cxt(log_level : int, progress_log_level : int | None = None):
+    push_packagewide_level(log_level, progress_log_level)
+    yield
+    pop_packagewide_level()
 
 def __getattr__(name):
     return getattr(logging, name)
