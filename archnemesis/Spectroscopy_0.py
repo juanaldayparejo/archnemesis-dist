@@ -1872,10 +1872,10 @@ class Spectroscopy_0(DumpStrMixin):
                         else:
                             raise ValueError(f"Unexpected shape of K dataset: {kfile.shape}")
 
-                        klo1[:,igas] = kfile[iwl:iwh+1,ip,it1,*extra_idx]
-                        klo2[:,igas] = kfile[iwl:iwh+1,ip,it1+1,*extra_idx]
-                        khi1[:,igas] = kfile[iwl:iwh+1,ip+1,it2,*extra_idx]
-                        khi2[:,igas] = kfile[iwl:iwh+1,ip+1,it2+1,*extra_idx]
+                        klo1[:, igas] = kfile[(slice(iwl, iwh+1), ip,   it1)   + extra_idx]
+                        klo2[:, igas] = kfile[(slice(iwl, iwh+1), ip,   it1+1) + extra_idx]
+                        khi1[:, igas] = kfile[(slice(iwl, iwh+1), ip+1, it2)   + extra_idx]
+                        khi2[:, igas] = kfile[(slice(iwl, iwh+1), ip+1, it2+1) + extra_idx]
                         
             #Interpolating to get the k-coefficients at desired p-T
             igood = np.where( (klo1>0.0) & (klo2>0.0) & (khi1>0.0) & (khi2>0.0) )
@@ -2051,13 +2051,12 @@ class Spectroscopy_0(DumpStrMixin):
                             extra_idx = (0,)
                         else:
                             raise ValueError(f"Unexpected shape of K dataset: {kfile.shape}")
-                        
-                        klo1[:,igas] = kfile[iwl:iwh+1,ip,it1,*extra_idx]
-                        klo2[:,igas] = kfile[iwl:iwh+1,ip,it1+1,*extra_idx]
-                        khi1[:,igas] = kfile[iwl:iwh+1,ip+1,it2,*extra_idx]
-                        khi2[:,igas] = kfile[iwl:iwh+1,ip+1,it2+1,*extra_idx]
+
+                        klo1[:, igas] = kfile[(slice(iwl, iwh+1), ip,   it1)   + extra_idx]
+                        klo2[:, igas] = kfile[(slice(iwl, iwh+1), ip,   it1+1) + extra_idx]
+                        khi1[:, igas] = kfile[(slice(iwl, iwh+1), ip+1, it2)   + extra_idx]
+                        khi2[:, igas] = kfile[(slice(iwl, iwh+1), ip+1, it2+1) + extra_idx]
                     
-            
             
             # Interpolating to get the k-coefficients at desired p-T
             igood = np.where((klo1 > 0.0) & (klo2 > 0.0) & (khi1 > 0.0) & (khi2 > 0.0))
