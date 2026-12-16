@@ -164,6 +164,8 @@ cython_debug/
 # VSCode config files
 .vscode/
 
+tests/files/*/*.png
+cross_validation/LOCAL
 local_*_database/
 *.zip
 HITRAN??/
