@@ -1694,7 +1694,6 @@ class Atmosphere_0(DumpStrMixin):
               If using this write_aerosol() function, the user must make sure the units are particles per gram of atmosphere.
 
         """
-
         if self.NLOCATIONS!=1:
             raise ValueError('error :: write_aerosol only works if NLOCATIONS=1')
             
