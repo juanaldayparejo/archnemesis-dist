@@ -236,6 +236,8 @@ class Model111(PreRTModelBase):
         new_dust[:,idust0+3] = n3[:] * 1.0e6
 
         atm.edit_DUST(new_dust)
+        for idust in range(idust0, idust0+4):
+            atm.set_dust_units(idust, per_gram=False)
 
 
         #SO2 vmr profile
