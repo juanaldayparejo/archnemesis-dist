@@ -301,7 +301,7 @@ class Table:
 		elif isinstance(data, np.recarray):
 			if col_names is None:
 				self._all_col_names = tuple(data.dtype.names)
-			self.data = data[*self._all_col_names]
+			self.data = data[self._all_col_names] # [3.10 compat] cannot unpack indices with `*`
 		
 		elif isinstance(data, np.ndarray):
 			dtype_names = data.dtype.names
@@ -312,7 +312,7 @@ class Table:
 				else:
 					raise RuntimeError('When setting a table from an np.ndarray, if not a structured array must specify column names.')
 			if is_struct_arr:
-				self.data = data[*self._all_col_names]
+				self.data = data[self._all_col_names] # [3.10 compat] cannot unpack indices with `*`
 			else:
 				if col_major:
 					self.data = data[:len(self._all_col_names)].view(dtype=[(k,data.dtype) for k in self._all_col_names])

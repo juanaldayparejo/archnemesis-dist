@@ -38,18 +38,18 @@ class MolSelector:
 			raise RuntimeError(f'Malformed molecule specifier `{s}`. More than one unescaped hash')
 
 		elif len(hash_idxs) == 0:
-			mol_regex = re.compile(s.replace('\#', '#'))
+			mol_regex = re.compile(s.replace(r'\#', '#'))
 			iso_regex = re.compile(r'.*')
 			
 		else:
 			if s[0] == '#':
 				mol_regex = re.compile(r'.*')
 			else:
-				mol_regex = re.compile(s[:hash_idxs[0]].replace('\#','#'))
+				mol_regex = re.compile(s[:hash_idxs[0]].replace(r'\#','#'))
 			if len(s) == hash_idxs[0]+1:
 				iso_regex = re.compile(r'.*')
 			else:
-				iso_regex = re.compile(s[hash_idxs[0]+1:].replace('\#','#'))
+				iso_regex = re.compile(s[hash_idxs[0]+1:].replace(r'\#','#'))
 		
 		return cls(mol_regex, iso_regex)
 	

@@ -140,8 +140,6 @@ class LblLegacyReader(LblLegacyBase):
 			self,
 	) -> LblLegacyHeaderData:
 		
-		
-		
 		fdtypes = self.get_header_fields_and_types()
 		
 		self._state.fptr.seek(0,0)
@@ -184,9 +182,26 @@ class LblLegacyReader(LblLegacyBase):
 	
 	def _read_opacities(self) -> np.ndarray:
 		self._state.fptr.seek(self.get_opacities_offset_bytes())
-		return (
-			np.frombuffer(self._state.fptr.read(self.get_opacities_size_bytes()), dtype=self.get_store_float_type(), count=-1, offset=0).astype(self.get_return_float_type()) / BINARY_K_ABS_PACK_INTO_FLOAT_FACTOR
-		).reshape(self._state.nwave, self._state.npress, abs(self._state.ntemp), order='C')
+		
+		# Create output holder array
+		out = np.zeros((self._state.nwave, self._state.npress, abs(self._state.ntemp)))
+		
+		# NOTE: some files have a problem where the data is not packed properly, 
+		#       thankfully it is usually filled with zeros so we can detect it and fix
+		#       but it does mean that we may be short some data.
+		
+		a_float = 0.0
+		while a_float == 0.0:
+			a_float = np.fromfile(self._state.fptr, self.get_store_float_type(), count=1)[0]
+		
+		# backup one float
+		self._state.fptr.seek(-1*self.get_store_float_type().itemsize, 1)
+		
+		# now read the opacity and store in output array
+		data = np.frombuffer(self._state.fptr.read(self.get_opacities_size_bytes()), dtype=self.get_store_float_type(), count=-1, offset=0).astype(self.get_return_float_type()) / BINARY_K_ABS_PACK_INTO_FLOAT_FACTOR
+		out.flat[:data.size] = data
+		
+		return out
 
 	def read_header(
 			self,
