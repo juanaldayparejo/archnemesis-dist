@@ -1845,6 +1845,7 @@ class Spectroscopy_0(DumpStrMixin):
                 for igas in range(self.NGAS):
                     
                     with h5py.File(self.LOCATION[igas],'r') as f:
+
                         kfile = f['K']
                         wave = f['WAVE']
                         
@@ -1863,11 +1864,18 @@ class Spectroscopy_0(DumpStrMixin):
                         iwh = np.searchsorted(np.array(wave), np.max(self.WAVE), side='left')
                         if iwh >= nwave:
                             iwh = nwave - 1
-                        
-                        klo1[:,igas] = kfile[iwl:iwh+1,ip,it1,0]
-                        klo2[:,igas] = kfile[iwl:iwh+1,ip,it1+1,0]
-                        khi1[:,igas] = kfile[iwl:iwh+1,ip+1,it2,0]
-                        khi2[:,igas] = kfile[iwl:iwh+1,ip+1,it2+1,0]
+
+                        if kfile.ndim == 3:
+                            extra_idx = ()
+                        elif kfile.ndim == 4 and kfile.shape[3] == 1:
+                            extra_idx = (0,)
+                        else:
+                            raise ValueError(f"Unexpected shape of K dataset: {kfile.shape}")
+
+                        klo1[:,igas] = kfile[iwl:iwh+1,ip,it1,*extra_idx]
+                        klo2[:,igas] = kfile[iwl:iwh+1,ip,it1+1,*extra_idx]
+                        khi1[:,igas] = kfile[iwl:iwh+1,ip+1,it2,*extra_idx]
+                        khi2[:,igas] = kfile[iwl:iwh+1,ip+1,it2+1,*extra_idx]
                         
             #Interpolating to get the k-coefficients at desired p-T
             igood = np.where( (klo1>0.0) & (klo2>0.0) & (khi1>0.0) & (khi2>0.0) )
@@ -2036,11 +2044,18 @@ class Spectroscopy_0(DumpStrMixin):
                         iwh = np.searchsorted(np.array(wave), np.max(self.WAVE), side='left')
                         if iwh >= nwave:
                             iwh = nwave - 1
+
+                        if kfile.ndim == 3:
+                            extra_idx = ()
+                        elif kfile.ndim == 4 and kfile.shape[3] == 1:
+                            extra_idx = (0,)
+                        else:
+                            raise ValueError(f"Unexpected shape of K dataset: {kfile.shape}")
                         
-                        klo1[:,igas] = kfile[iwl:iwh+1,ip,it1,0]
-                        klo2[:,igas] = kfile[iwl:iwh+1,ip,it1+1,0]
-                        khi1[:,igas] = kfile[iwl:iwh+1,ip+1,it2,0]
-                        khi2[:,igas] = kfile[iwl:iwh+1,ip+1,it2+1,0]
+                        klo1[:,igas] = kfile[iwl:iwh+1,ip,it1,*extra_idx]
+                        klo2[:,igas] = kfile[iwl:iwh+1,ip,it1+1,*extra_idx]
+                        khi1[:,igas] = kfile[iwl:iwh+1,ip+1,it2,*extra_idx]
+                        khi2[:,igas] = kfile[iwl:iwh+1,ip+1,it2+1,*extra_idx]
                     
             
             
