@@ -288,9 +288,17 @@ class Layer_0(DumpStrMixin):
             _lgr.info('Layer properties calculated through mass weighted averages')
             
         if self.BASEH is not None:
-            _lgr.info(f"BASEH(km) {('BASEP(bar)','DELH(km)','P(bar)','T(K)','TOTAM(m-2)','DUST_TOTAM(m-2)')}")
+            _lgr.info("BASEH(km) | BASEP(bar) | DELH(km)  | P(bar)    | T(K)      | TOTAM(m-2) | DUST_TOTAM(m-2)")
             for i in range(self.NLAY):
-                _lgr.info(self.BASEH[i]/1.0e3,self.BASEP[i]/1.0e5,self.DELH[i]/1.0e3,self.PRESS[i]/1.0e5,self.TEMP[i],np.sum(self.AMOUNT[i,:]),np.sum(self.CONT[i,:]))
+                _lgr.info(' | '.join((
+                    f'{self.BASEH[i]/1.0e3: 9.2E}',
+                    f'{self.BASEP[i]/1.0e5: 10.2E}',
+                    f'{self.DELH[i]/1.0e3: 9.2E}',
+                    f'{self.PRESS[i]/1.0e5: 9.2E}',
+                    f'{self.TEMP[i]: 9.2E}',
+                    f'{np.sum(self.AMOUNT[i,:]): 10.2E}',
+                    f'{np.sum(self.CONT[i,:]): 15.2E}'
+                )))
 
 
     ####################################################################################################

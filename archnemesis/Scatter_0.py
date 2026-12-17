@@ -451,43 +451,42 @@ class Scatter_0(DumpStrMixin):
                 dset.attrs['title'] = "Single scattering albedo"
                 dset.attrs['units'] = ""
 
-                if self.ISCAT>0:
+                # Write scattering data if we have it, it does not have to be used but might be useful
+                if self.IMIE == AerosolPhaseFunctionCalculationModeEnum.HENYEY_GREENSTEIN:  #H-G phase function
 
-                    if self.IMIE == AerosolPhaseFunctionCalculationModeEnum.HENYEY_GREENSTEIN:  #H-G phase function
+                    dset = h5py_helper.store_data(grp, 'G1', self.G1)
+                    dset.attrs['title'] = "Assymmetry parameter of first Henyey-Greenstein function"
+                    dset.attrs['units'] = ""
 
-                        dset = h5py_helper.store_data(grp, 'G1', self.G1)
-                        dset.attrs['title'] = "Assymmetry parameter of first Henyey-Greenstein function"
-                        dset.attrs['units'] = ""
+                    dset = h5py_helper.store_data(grp, 'G2', self.G2)
+                    dset.attrs['title'] = "Assymmetry parameter of second Henyey-Greenstein function"
+                    dset.attrs['units'] = ""
 
-                        dset = h5py_helper.store_data(grp, 'G2', self.G2)
-                        dset.attrs['title'] = "Assymmetry parameter of second Henyey-Greenstein function"
-                        dset.attrs['units'] = ""
+                    dset = h5py_helper.store_data(grp, 'F', self.F)
+                    dset.attrs['title'] = "Relative contribution from first Henyey-Greenstein function (from 0 to 1)"
+                    dset.attrs['units'] = ""
 
-                        dset = h5py_helper.store_data(grp, 'F', self.F)
-                        dset.attrs['title'] = "Relative contribution from first Henyey-Greenstein function (from 0 to 1)"
-                        dset.attrs['units'] = ""
+                elif self.IMIE == AerosolPhaseFunctionCalculationModeEnum.MIE_THEORY:  #Explicit phase function
 
-                    elif self.IMIE == AerosolPhaseFunctionCalculationModeEnum.MIE_THEORY:  #Explicit phase function
+                    dset = h5py_helper.store_data(grp, 'NTHETA', self.NTHETA)
+                    dset.attrs['title'] = "Number of angles to define phase function"
 
-                        dset = h5py_helper.store_data(grp, 'NTHETA', self.NTHETA)
-                        dset.attrs['title'] = "Number of angles to define phase function"
+                    dset = h5py_helper.store_data(grp, 'THETA', self.THETA)
+                    dset.attrs['title'] = "Angles to define phase function"
+                    dset.attrs['units'] = "degrees"
 
-                        dset = h5py_helper.store_data(grp, 'THETA', self.THETA)
-                        dset.attrs['title'] = "Angles to define phase function"
-                        dset.attrs['units'] = "degrees"
+                    dset = h5py_helper.store_data(grp, 'PHASE', self.PHASE)
+                    dset.attrs['title'] = "Phase function of each aerosol population"
+                    dset.attrs['units'] = ""
 
-                        dset = h5py_helper.store_data(grp, 'PHASE', self.PHASE)
-                        dset.attrs['title'] = "Phase function of each aerosol population"
-                        dset.attrs['units'] = ""
+                elif self.IMIE == AerosolPhaseFunctionCalculationModeEnum.LEGENDRE_POLYNOMIALS:  #Phase function from Legendre polynomials
 
-                    elif self.IMIE == AerosolPhaseFunctionCalculationModeEnum.LEGENDRE_POLYNOMIALS:  #Phase function from Legendre polynomials
+                    dset = h5py_helper.store_data(grp, 'NLPOL', self.NLPOL)
+                    dset.attrs['title'] = "Number of Legendre coefficients to define phase function"
 
-                        dset = h5py_helper.store_data(grp, 'NLPOL', self.NLPOL)
-                        dset.attrs['title'] = "Number of Legendre coefficients to define phase function"
-
-                        dset = h5py_helper.store_data(grp, 'WLPOL', self.WLPOL)
-                        dset.attrs['title'] = "Weights of the Legendre coefficients to define phase function"
-                        dset.attrs['units'] = ""
+                    dset = h5py_helper.store_data(grp, 'WLPOL', self.WLPOL)
+                    dset.attrs['title'] = "Weights of the Legendre coefficients to define phase function"
+                    dset.attrs['units'] = ""
 
 
     ###########################################################################################################################
@@ -525,20 +524,20 @@ class Scatter_0(DumpStrMixin):
                     self.SGLALB = h5py_helper.retrieve_data(f, 'Scatter/SGLALB', np.array)
                     self.KSCA = self.SGLALB * self.KEXT
                     self.KABS = self.KEXT - self.KSCA
+                    
 
-                    if self.ISCAT>0:
-
-                        if self.IMIE == AerosolPhaseFunctionCalculationModeEnum.HENYEY_GREENSTEIN:  #H-G phase function
-                            self.G1 = h5py_helper.retrieve_data(f, 'Scatter/G1', np.array)
-                            self.G2 = h5py_helper.retrieve_data(f, 'Scatter/G2', np.array)
-                            self.F = h5py_helper.retrieve_data(f, 'Scatter/F', np.array)
-                        elif self.IMIE == AerosolPhaseFunctionCalculationModeEnum.MIE_THEORY:  #Explicit phase function
-                            self.NTHETA = h5py_helper.retrieve_data(f, 'Scatter/NTHETA', np.int32)
-                            self.THETA = h5py_helper.retrieve_data(f, 'Scatter/THETA', np.array)
-                            self.PHASE = h5py_helper.retrieve_data(f, 'Scatter/PHASE', np.array)
-                        elif self.IMIE == AerosolPhaseFunctionCalculationModeEnum.LEGENDRE_POLYNOMIALS:  #Phase function from Legendre polynomials
-                            self.NLPOL = h5py_helper.retrieve_data(f, 'Scatter/NLPOL', np.int32)
-                            self.WLPOL = h5py_helper.retrieve_data(f, 'Scatter/WLPOL', np.array)
+                    # Read scattering data if we have it, it does not have to be used but might be useful
+                    if self.IMIE == AerosolPhaseFunctionCalculationModeEnum.HENYEY_GREENSTEIN:  #H-G phase function
+                        self.G1 = h5py_helper.retrieve_data(f, 'Scatter/G1', np.array)
+                        self.G2 = h5py_helper.retrieve_data(f, 'Scatter/G2', np.array)
+                        self.F = h5py_helper.retrieve_data(f, 'Scatter/F', np.array)
+                    elif self.IMIE == AerosolPhaseFunctionCalculationModeEnum.MIE_THEORY:  #Explicit phase function
+                        self.NTHETA = h5py_helper.retrieve_data(f, 'Scatter/NTHETA', np.int32)
+                        self.THETA = h5py_helper.retrieve_data(f, 'Scatter/THETA', np.array)
+                        self.PHASE = h5py_helper.retrieve_data(f, 'Scatter/PHASE', np.array)
+                    elif self.IMIE == AerosolPhaseFunctionCalculationModeEnum.LEGENDRE_POLYNOMIALS:  #Phase function from Legendre polynomials
+                        self.NLPOL = h5py_helper.retrieve_data(f, 'Scatter/NLPOL', np.int32)
+                        self.WLPOL = h5py_helper.retrieve_data(f, 'Scatter/WLPOL', np.array)
 
             self.calc_GAUSS_LOBATTO()
 
@@ -1072,8 +1071,8 @@ class Scatter_0(DumpStrMixin):
         Writing the coefficients of the Legendre polynomials into a pickle file
         """
         
-        if not hasattr(self,"WPOL"):
-            _lgr.warning('Not writing lpphase.dat (Solar Occultation) file as self.WPOL attribute is not present')
+        if not hasattr(self,"WLPOL"):
+            _lgr.warning('Not writing lpphase.dat (Solar Occultation) file as self.WLPOL attribute is not present')
             return
 
         import pickle
