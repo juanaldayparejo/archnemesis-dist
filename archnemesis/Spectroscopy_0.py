@@ -2930,6 +2930,41 @@ def write_ktable(filename,gasID,isoID,g_ord,del_g,presslevels,templevels,nwave,v
                         dtype='float32'
                     ).tofile(f)
 
+######################################################################################################
+def write_lbltable(
+        filename : str | Path, 
+        gasID : int, 
+        isoID : int, 
+        npress : int, 
+        ntemp : int,
+        presslevels : np.ndarray, # [npress]
+        templevels : np.ndarray, # [ntemp] | [npress,|ntemp|]
+        nwave : int, 
+        wavemin : float, 
+        delwave : float,
+        k : np.ndarray # [nwave, npress, |ntemp|]
+):
+    filename = Path(filename)
+    if not filename.name.endswith('.lta') or not filename.name.endswith('.h5'):
+        filename = filename.with_name(filename.name +'.lta')
+
+    # -ve ntemp means that temperature levels are defined at each pressure
+    if ntemp < 0:
+        if templevels.ndim == 1:
+            assert (templevels.size / (-1*ntemp)) == npress, "-ve ntemp means temperature levels are defined at each pressure. If templevels is a 1D array, size / |ntemp| must equal npress"
+            templevels = templevels.reshape((npress, ntemp))
+        elif templevels.ndim != 2:
+            raise RuntimeError("-ve ntemp means temperature levels are defined at each pressure, therefore `templevels` must have 1 dimension of size (npress*|ntemp|) or, 2 dimensions of shape (npress, |ntemp|)")
+    else:
+        assert templevels.ndim == 1, "+ve ntemp means temperature levels form a grid with pressure levels, therefore `templevels` must have only 1 dimension"
+    
+    assert k.shape == (nwave, npress, np.abs(ntemp)), "opacity values `k` must have shape (nwave, npress, |ntemp|)"
+    
+    waves = np.linspace(wavemin, wavemin+(delwave*(nwave-1)), nwave)
+    
+    with LblTableFile(Path(filename), 'w') as f:
+        f.write(gasID, isoID, waves, presslevels, templevels, k)
+
 
 ######################################################################################################
     

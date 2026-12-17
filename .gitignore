@@ -178,3 +178,5 @@ archnemesis/Data/reference_databases/*.h5
 lbl__CH4_iso_0_unit_wavelength_um.lta
 docs/examples/linedata/example_co.kta
 docs/examples/linedata/example_co.lta
+docs/examples/create_UV_lta/OClO_HITRAN.kta
+docs/examples/create_UV_lta/OClO_HITRAN.lta
