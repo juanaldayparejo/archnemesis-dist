@@ -1071,7 +1071,7 @@ class Scatter_0(DumpStrMixin):
         Writing the coefficients of the Legendre polynomials into a pickle file
         """
         
-        if not hasattr(self,"WLPOL"):
+        if getattr(self,"WLPOL",None) is None:
             _lgr.warning('Not writing lpphase.dat (Solar Occultation) file as self.WLPOL attribute is not present')
             return
 
