@@ -658,7 +658,12 @@ class ForwardModel_0(DumpStrMixin):
 
     ###############################################################################################
 
-    def nemesisfmg(self):
+    def nemesisfmg(
+            self,
+            include_tau_gas=True,
+            include_tau_dust=True,
+            include_tau_cia=True
+    ):
 
         """
             FUNCTION NAME : nemesisfmg()
@@ -762,7 +767,13 @@ class ForwardModel_0(DumpStrMixin):
 
                 #Calling CIRSrad to perform the radiative transfer calculations
                 #SPEC1,dSPEC3,dTSURF = CIRSradg(self.runname,self.Variables,self.MeasurementX,self.AtmosphereX,self.SpectroscopyX,self.ScatterX,self.StellarX,self.SurfaceX,self.CIAX,self.LayerX,self.PathX)
-                SPEC1,dSPEC3,dTSURF = self.CIRSrad(return_grad=True)
+                SPEC1,dSPEC3,dTSURF = self.CIRSrad(
+                    include_tau_gas=include_tau_gas,
+                    include_tau_dust=include_tau_dust,
+                    include_tau_cia=include_tau_cia,
+                    return_grad=True
+                )
+    
 
                 #Mapping the gradients from Layer properties to Profile properties
                 _lgr.info('Mapping gradients from Layer to Profile')
@@ -847,7 +858,12 @@ class ForwardModel_0(DumpStrMixin):
 
     ###############################################################################################
 
-    def nemesisSOfm(self):
+    def nemesisSOfm(
+            self,
+            include_tau_gas=True,
+            include_tau_dust=True,
+            include_tau_cia=True
+    ):
 
         """
             FUNCTION NAME : nemesisSOfm()
@@ -932,7 +948,11 @@ class ForwardModel_0(DumpStrMixin):
                     BASEH_TANHE[i] = self.LayerX.BASEH[self.PathX.LAYINC[int(self.PathX.NLAYIN[i]/2),i]]/1.0e3
 
                 #Calling CIRSrad to calculate the spectra
-                SPECOUT = self.CIRSrad()
+                SPECOUT = self.CIRSrad(
+                    include_tau_gas=include_tau_gas,
+                    include_tau_dust=include_tau_dust,
+                    include_tau_cia=include_tau_cia
+                )
 
                 #Interpolating the spectra to the correct altitudes defined in Measurement
                 SPECMOD = np.zeros([self.SpectroscopyX.NWAVE,self.MeasurementX.NGEOM])
@@ -1005,7 +1025,11 @@ class ForwardModel_0(DumpStrMixin):
                 BASEH_TANHE[i] = self.LayerX.BASEH[self.PathX.LAYINC[int(self.PathX.NLAYIN[i]/2),i]]/1.0e3
 
             #Calling CIRSrad to calculate the spectra
-            SPECOUT = self.CIRSrad()
+            SPECOUT = self.CIRSrad(
+                include_tau_gas=include_tau_gas,
+                include_tau_dust=include_tau_dust,
+                include_tau_cia=include_tau_cia
+            )
 
             #Interpolating the spectra to the correct altitudes defined in Measurement
             SPECMOD = np.zeros([self.SpectroscopyX.NWAVE,self.MeasurementX.NGEOM])
@@ -1048,7 +1072,12 @@ class ForwardModel_0(DumpStrMixin):
 
     ###############################################################################################
 
-    def nemesisSOfmg(self):
+    def nemesisSOfmg(
+            self,
+            include_tau_gas=True,
+            include_tau_dust=True,
+            include_tau_cia=True
+    ):
 
         """
             FUNCTION NAME : nemesisSOfmg()
@@ -1149,7 +1178,13 @@ class ForwardModel_0(DumpStrMixin):
 
                 #Calling CIRSrad to calculate the spectra
                 _lgr.info('Running CIRSradg')
-                SPECOUT,dSPECOUT2,dTSURF = self.CIRSrad(return_grad=True)
+                SPECOUT,dSPECOUT2,dTSURF = self.CIRSrad(
+                    include_tau_gas=include_tau_gas,
+                    include_tau_dust=include_tau_dust,
+                    include_tau_cia=include_tau_cia,
+                    return_grad=True
+                )
+    
 
                 #Mapping the gradients from Layer properties to Profile properties
                 _lgr.info('Mapping gradients from Layer to Profile')
@@ -1249,7 +1284,13 @@ class ForwardModel_0(DumpStrMixin):
             #Calling CIRSrad to calculate the spectra
             _lgr.info('Running CIRSradg')
             #SPECOUT,dSPECOUT2,dTSURF = CIRSradg(self.runname,self.Variables,self.MeasurementX,self.AtmosphereX,self.SpectroscopyX,self.ScatterX,self.StellarX,self.SurfaceX,self.CIAX,self.LayerX,self.PathX)
-            SPECOUT,dSPECOUT2,dTSURF = self.CIRSrad(return_grad=True)
+            SPECOUT,dSPECOUT2,dTSURF = self.CIRSrad(
+                include_tau_gas=include_tau_gas,
+                include_tau_dust=include_tau_dust,
+                include_tau_cia=include_tau_cia,
+                return_grad=True
+            )
+    
 
             #Mapping the gradients from Layer properties to Profile properties
             _lgr.info('Mapping gradients from Layer to Profile')
@@ -1308,7 +1349,12 @@ class ForwardModel_0(DumpStrMixin):
 
     ###############################################################################################
 
-    def nemesisLfm(self):
+    def nemesisLfm(
+            self,
+            include_tau_gas=True,
+            include_tau_dust=True,
+            include_tau_cia=True
+    ):
 
         """
             FUNCTION NAME : nemesisLfm()
@@ -1376,7 +1422,11 @@ class ForwardModel_0(DumpStrMixin):
             BASEH_TANHE[i] = self.LayerX.BASEH[self.PathX.LAYINC[int(self.PathX.NLAYIN[i]/2),i]]/1.0e3
 
         #Calling CIRSrad to calculate the spectra
-        SPECOUT = self.CIRSrad()
+        SPECOUT = self.CIRSrad(
+            include_tau_gas=include_tau_gas,
+            include_tau_dust=include_tau_dust,
+            include_tau_cia=include_tau_cia
+        )
 
         #Interpolating the spectra to the correct altitudes defined in Measurement
         SPECMOD = np.zeros([self.SpectroscopyX.NWAVE,self.MeasurementX.NGEOM])
@@ -1426,7 +1476,12 @@ class ForwardModel_0(DumpStrMixin):
 
     ###############################################################################################
 
-    def nemesisLfmg(self):
+    def nemesisLfmg(
+            self,
+            include_tau_gas=True,
+            include_tau_dust=True,
+            include_tau_cia=True
+    ):
 
         """
             FUNCTION NAME : nemesisSOfmg()
@@ -1507,7 +1562,13 @@ class ForwardModel_0(DumpStrMixin):
         #Calling CIRSrad to calculate the spectra
         _lgr.info('Running CIRSradg')
         #SPECOUT,dSPECOUT2,dTSURF = CIRSradg(self.runname,self.Variables,self.MeasurementX,self.AtmosphereX,self.SpectroscopyX,self.ScatterX,self.StellarX,self.SurfaceX,self.CIAX,self.LayerX,self.PathX)
-        SPECOUT,dSPECOUT2,dTSURF = self.CIRSrad(return_grad=True)
+        SPECOUT,dSPECOUT2,dTSURF = self.CIRSrad(
+            include_tau_gas=include_tau_gas,
+            include_tau_dust=include_tau_dust,
+            include_tau_cia=include_tau_cia,
+            return_grad=True
+        )
+    
 
         #Mapping the gradients from Layer properties to Profile properties
         _lgr.info('Mapping gradients from Layer to Profile')
@@ -1574,7 +1635,12 @@ class ForwardModel_0(DumpStrMixin):
 
     ###############################################################################################
 
-    def nemesisCfm(self):
+    def nemesisCfm(
+            self,
+            include_tau_gas=True,
+            include_tau_dust=True,
+            include_tau_cia=True
+    ):
 
         """
             FUNCTION NAME : nemesisCfm()
@@ -1641,7 +1707,11 @@ class ForwardModel_0(DumpStrMixin):
         self.calc_path_C()
         
         #Calling CIRSrad to calculate the spectra
-        SPECOUT = self.CIRSrad()
+        SPECOUT = self.CIRSrad(
+            include_tau_gas=include_tau_gas,
+            include_tau_dust=include_tau_dust,
+            include_tau_cia=include_tau_cia
+        )
 
         #Applying any changes to the spectra required by the state vector
         dSPECOUT = np.zeros([self.SpectroscopyX.NWAVE,self.MeasurementX.NGEOM,self.Variables.NX])
@@ -1660,7 +1730,12 @@ class ForwardModel_0(DumpStrMixin):
 
     ###############################################################################################
 
-    def nemesisdiscfm(self):
+    def nemesisdiscfm(
+            self,
+            include_tau_gas=True,
+            include_tau_dust=True,
+            include_tau_cia=True
+    ):
 
         """
             FUNCTION NAME : nemesisdiscfm()
@@ -1774,7 +1849,12 @@ class ForwardModel_0(DumpStrMixin):
 
     ###############################################################################################
 
-    def nemesisdiscfmg(self):
+    def nemesisdiscfmg(
+            self,
+            include_tau_gas=True,
+            include_tau_dust=True,
+            include_tau_cia=True
+    ):
 
         """
             FUNCTION NAME : nemesisdiscfmg()
@@ -1895,7 +1975,13 @@ class ForwardModel_0(DumpStrMixin):
 
     ###############################################################################################
 
-    def nemesisPTfm(self, gradients=False):
+    def nemesisPTfm(
+            self,
+            include_tau_gas=True,
+            include_tau_dust=True,
+            include_tau_cia=True,
+            gradients=False
+    ):
 
         """
             FUNCTION NAME : nemesisPTfm()
@@ -1975,10 +2061,20 @@ class ForwardModel_0(DumpStrMixin):
         #Calling CIRSrad to calculate the spectra
         if gradients is False:
             _lgr.info('Running CIRSrad for primary transit observation')
-            SPECOUT = self.CIRSrad()  #Transmission spectra at the base of each layer
+            SPECOUT = self.CIRSrad(
+                include_tau_gas=include_tau_gas,
+                include_tau_dust=include_tau_dust,
+                include_tau_cia=include_tau_cia
+            )  #Transmission spectra at the base of each layer
         else:
             _lgr.info('Running CIRSradg for primary transit observation')
-            SPECOUT,dSPECOUT2,dTSURF = self.CIRSrad(return_grad=True)  #Transmission spectra at the base of each layer
+            SPECOUT,dSPECOUT2,dTSURF = self.CIRSrad(
+                include_tau_gas=include_tau_gas,
+                include_tau_dust=include_tau_dust,
+                include_tau_cia=include_tau_cia,
+                return_grad=True
+            )
+      #Transmission spectra at the base of each layer
 
             #Mapping the gradients from Layer properties to Profile properties
             _lgr.info('Mapping gradients from Layer to Profile')
@@ -2050,7 +2146,15 @@ class ForwardModel_0(DumpStrMixin):
         
     ########################################################################
 
-    def process_IAV(self,IAV,IGEOM,return_grad=False):
+    def process_IAV(
+            self,
+            IAV,
+            IGEOM,
+            include_tau_gas=True,
+            include_tau_dust=True,
+            include_tau_cia=True,
+            return_grad=False
+    ):
         
         from copy import deepcopy
 
@@ -2091,7 +2195,12 @@ class ForwardModel_0(DumpStrMixin):
             self.calc_pathg()
             
             #Calculating spectrum
-            SPEC1X,dSPEC3X,dTSURFX = self.CIRSrad(return_grad=return_grad)
+            SPEC1X,dSPEC3X,dTSURFX = self.CIRSrad(
+                include_tau_gas=include_tau_gas,
+                include_tau_dust=include_tau_dust,
+                include_tau_cia=include_tau_cia,
+                return_grad=return_grad
+            )
             
             _lgr.info("Mapping gradients from Profile to State Vector")
             
@@ -2129,7 +2238,12 @@ class ForwardModel_0(DumpStrMixin):
             self.calc_path()
             
             #Calculating spectrum
-            SPEC1X = self.CIRSrad(return_grad=return_grad)
+            SPEC1X = self.CIRSrad(
+                include_tau_gas=include_tau_gas,
+                include_tau_dust=include_tau_dust,
+                include_tau_cia=include_tau_cia,
+                return_grad=return_grad
+            )
 
             #Finalising output arrays
             if self.PathX.NPATH>1:  #If the calculation type requires several paths for a given geometry (e.g. netflux calculation)
@@ -4743,8 +4857,19 @@ class ForwardModel_0(DumpStrMixin):
             
             CALLING SEQUENCE:
 
-                SPECOUT = self.CIRSrad()
-                SPECOUT, dSPECOUT, dTSURF = self.CIRSrad(return_grad=True)
+                SPECOUT = self.CIRSrad(
+                    include_tau_gas=True,
+                    include_tau_dust=True,
+                    include_tau_cia=True
+                )
+                
+                SPECOUT, dSPECOUT, dTSURF = self.CIRSrad(
+                    include_tau_gas=True,
+                    include_tau_dust=True,
+                    include_tau_cia=True,
+                    return_grad=True
+                )
+    
 
             MODIFICATION HISTORY : Juan Alday (25/07/2021)
 

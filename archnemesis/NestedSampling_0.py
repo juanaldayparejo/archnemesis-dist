@@ -389,9 +389,9 @@ def coreretNS(runname,Variables,Measurement,Atmosphere,Spectroscopy,Scatter,Stel
 
     #Print parameters
     if rank == 0:
-        _lgr.info()
+        _lgr.info('')
         _lgr.info('Evidence: %(logZ).1f +- %(logZerr).1f' % NestedSampling.result)
-        _lgr.info()
+        _lgr.info('')
         _lgr.info('Parameter values:')
         for name, col in zip(NestedSampling.parameters, NestedSampling.result['samples'].transpose()):
             _lgr.info('%15s : %.3f +- %.3f' % (name, col.mean(), col.std()))
